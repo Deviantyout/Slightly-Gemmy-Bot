@@ -35,6 +35,10 @@ SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
 # "grok", "@grok", "hey grok" - but not grok.com links or words like "agrok".
 GROK_MENTION = re.compile(r"(?<![\w/.@])(?:(?:hey|hi|yo|ok|okay)[ ,]+)?@?grok\b(?!\.\w)", re.IGNORECASE)
 GROK_COMMAND = re.compile(r"^!grok\b", re.IGNORECASE)
+JOIN_TEXT = (
+    "Hello. I count things, make gifs, and answer questions.\n"
+    "This bot is brought to you by Lord Deviantyout, his gracefulness."
+)
 GROK_LINK = "https://grok.com"
 # Set XAI_API_KEY to let people talk to Grok through the bot ( <question>).
 # Any OpenAI-compatible provider works via AI_BASE_URL and AI_MODEL.
@@ -296,6 +300,18 @@ class NWordBot(discord.Client):
                 del self.voice_since[cid]
                 self.voice_announced.discard(cid)
                 self.voice_3h_done.pop(cid, None)
+
+    async def on_guild_join(self, guild: discord.Guild):
+        me = guild.me
+        channels = [guild.system_channel] if guild.system_channel else []
+        channels += guild.text_channels
+        for ch in channels:
+            if ch and ch.permissions_for(me).send_messages:
+                try:
+                    await ch.send(JOIN_TEXT)
+                except discord.HTTPException:
+                    continue
+                return
 
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)

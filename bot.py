@@ -3,6 +3,7 @@ import os
 import random
 import re
 import sys
+import time
 from pathlib import Path
 
 import discord
@@ -11,6 +12,82 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 # Set COUNT_FILE to a path on a mounted volume to keep the count across deploys.
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
+SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
+GIGA_ASK = re.compile(
+    r"\bgiga\b[^\n]*\?"  # "giga" anywhere before a question mark
+    r"|\?[^\n]*\bgiga\b"  # question mark then "giga"
+    r"|\b(is|are|would|will|does|can|could)\b[^\n]*\bgiga\b"
+    r"|\b(how|rate|rank|judge|verdict)\b[^\n]*\bgiga\b"
+    r"|\bgiga\s+or\s+(not|nah|no)\b",
+    re.IGNORECASE,
+)
+DOOMER = re.compile(
+    r"\b(is it|its|it's|it is|am i|are we|we're|we are)\s+(so\s+)?over\b"
+    r"|\bit'?s\s+(so\s+)?(joever|over for)\b"
+    r"|\b(joever|doomer|doomed|doomposting|cooked|no hope|hopeless|give up)\b"
+    r"|\bover for (me|us|them|him|her)\b",
+    re.IGNORECASE,
+)
+DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
+DOOMER_REPLY = "smoov off twin"
+DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
+INSULT = re.compile(
+    r"\b(stupid|dumb|idiot|retard(ed)?|trash|garbage|useless|shut up|stfu|suck|sucks|"
+    r"ugly|lame|cringe|bad bot|worst|annoying|moron|loser|fuck you|fuck off|kys|hate you|"
+    r"fuck(ing)? (bot|you|u|off)|f you|bot sucks|jeet|jeet bot|bitch|asshole|dumbass|"
+    r"shithead|shit bot|piece of shit|dogshit|bozo|clown|clanker|go to hell|go die|"
+    r"kill yourself|fuck your mom|nobody likes you|stop talking|sit down|mid bot|pos)\b",
+    re.IGNORECASE,
+)
+AIMED_AT_BOT = re.compile(r"\b(bot|you|u|ur|your|youre|you're)\b", re.IGNORECASE)
+INSULT_REPLY = "blow ur shit smoov off"
+INSULT_WINDOW = 60  # seconds after a giga reply that the next message is checked
+
+GIGA_REPLIES = [
+    ">random giga",
+    ">so not giga",
+    ">Truth nuclear giga",
+    ">indian giga",
+    ">absolutely giga",
+    ">not even close to giga",
+    ">Truth radioactive giga",
+    ">kinda giga",
+    ">ultra giga",
+    ">so giga it hurts",
+    ">not giga at all",
+    ">random not giga",
+    ">giga confirmed",
+    ">certified giga",
+    ">giga beyond measure",
+    ">mega giga",
+    ">hyper giga",
+    ">giga af",
+    ">gigachad level giga",
+    ">giga, no cap",
+    ">only a little giga",
+    ">lowkey giga",
+    ">giga of the highest order",
+    ">pure giga",
+    ">low tier giga",
+    ">definitely not giga",
+    ">giga but in a bad way",
+    ">Truth nuclear not giga",
+    ">giga-coded",
+    ">a giga amongst gigas",
+    ">sadly not giga",
+    ">giga in spirit",
+]
+
+SPAM_THRESHOLD = 2  # more than this many in one message triggers the gif
+SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
+
+MILESTONE_EVERY = 10
+MILESTONE_IMAGE = Path(__file__).parent / "assets" / "milestone.jpg"
+MILESTONE_TEXT = "TO MANY N WORDS GUYS!!!"
+CLEAR_DEFAULT = 100  # recent messages scanned for bot messages
+CLEAR_MAX = 1000
+HISTORY_SHOWN = 10
+HISTORY_KEPT = 1000
 
 # Insults aimed at the bot: it must be mentioned (or replied to) AND the message
 # must contain one of these words.
@@ -35,39 +112,201 @@ intents.message_content = True
 
 
 class NWordBot(discord.Client):
+    def should_respond(self, guild: discord.Guild) -> bool:
+        """Auto-replies fire 50% of the time when nobody is in voice chat."""
+        if any(vc.members for vc in guild.voice_channels + guild.stage_channels):
+            return True
+        return random.random() < 0.5
+
     def __init__(self):
         super().__init__(intents=intents)
-        self.count = self.load_count()
+        self.count, self.history = self.load_state()
+        self.last_doomer = {}  # channel id -> time of last video
+        self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
+        self.smoov = self.load_smoov()
+        self.custom = self.load_custom()
 
-    def load_count(self) -> int:
+    def load_state(self):
         try:
-            return json.loads(COUNT_FILE.read_text()).get("count", 0)
+            data = json.loads(COUNT_FILE.read_text())
+            return data.get("count", 0), data.get("history", [])
+        except Exception:
+            return 0, []
+
+    def load_smoov(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("smoov", 0)
         except Exception:
             return 0
 
+    def load_custom(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("custom", {})
+        except Exception:
+            return {}
+
     def save_count(self):
         COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        COUNT_FILE.write_text(json.dumps({"count": self.count}))
+        COUNT_FILE.write_text(json.dumps(
+                {"count": self.count, "history": self.history, "smoov": self.smoov,
+                 "custom": self.custom}
+            ))
 
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)
 
+    async def clear_own_messages(self, message: discord.Message):
+        perms = message.channel.permissions_for(message.author)
+        if not perms.manage_messages:
+            await message.channel.send("You need Manage Messages to use !clear.")
+            return
+        parts = message.content.split()
+        try:
+            limit = max(1, min(int(parts[1]), CLEAR_MAX)) if len(parts) > 1 else CLEAR_DEFAULT
+        except ValueError:
+            limit = CLEAR_DEFAULT
+        try:
+            deleted = await message.channel.purge(
+                limit=limit, check=lambda m: m.author == self.user
+            )
+            await message.channel.send(f"Cleared {len(deleted)} bot message(s).", delete_after=5)
+        except discord.HTTPException:
+            await message.channel.send("Couldn't clear messages here.")
+
+    async def handle_word_command(self, message: discord.Message) -> bool:
+        parts = message.content.strip().split()
+        if not parts:
+            return False
+        cmd = parts[0].lower()
+        arg = " ".join(parts[1:]).lower()
+        if cmd == "!words":
+            lines = [f"nword: {self.count}", f"smoov: {self.smoov}"]
+            lines += [f"{w}: {c}" for w, c in sorted(self.custom.items())]
+            await message.channel.send("Counted words:\n" + "\n".join(lines))
+        elif cmd == "!count":
+            if arg in ("nword", "n word"):
+                n = self.count
+            elif arg == "smoov":
+                n = self.smoov
+            elif arg in self.custom:
+                n = self.custom[arg]
+            else:
+                await message.channel.send("That word isn't being counted. See !words.")
+                return True
+            await message.channel.send(f"{arg}: {n}")
+        elif cmd in ("!addword", "!removeword"):
+            if not message.channel.permissions_for(message.author).manage_guild:
+                await message.channel.send(f"You need Manage Server to use {cmd}.")
+                return True
+            if not arg or len(arg) > 32:
+                await message.channel.send(f"Usage: {cmd} <word>")
+                return True
+            if cmd == "!addword":
+                if arg in self.custom or arg in ("smoov", "nword"):
+                    await message.channel.send("Already counted.")
+                    return True
+                self.custom[arg] = 0
+                await message.channel.send(f"Now counting \"{arg}\".")
+            else:
+                if arg not in self.custom:
+                    await message.channel.send("That word isn't in the added list.")
+                    return True
+                del self.custom[arg]
+                await message.channel.send(f"Stopped counting \"{arg}\".")
+            self.save_count()
+        else:
+            return False
+        return True
+
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        if self.user in message.mentions and INSULTS.search(message.content):
+        insulted = False
+        pending = self.awaiting_reply.pop(message.channel.id, None)
+        if pending and time.time() - pending[1] <= INSULT_WINDOW:
+            replied_to_bot = (
+                message.reference is not None
+                and message.reference.message_id == pending[0]
+            )
+            aimed = (
+                replied_to_bot
+                or self.user in message.mentions
+                or AIMED_AT_BOT.search(message.content)
+            )
+            if aimed and INSULT.search(message.content):
+                await message.reply(INSULT_REPLY, mention_author=True)
+                insulted = True
+        if not insulted and self.user in message.mentions and INSULTS.search(message.content):
             try:
                 await message.reply(random.choice(COMEBACKS), mention_author=False)
             except discord.HTTPException:
                 pass
             return
-
-        if WORDS.search(message.content):
-            self.count += 1
+        if message.content.strip().lower().startswith("!clear"):
+            await self.clear_own_messages(message)
+            return
+        if await self.handle_word_command(message):
+            return
+        has_trigger = bool(message.attachments) or "?" in message.content
+        if has_trigger and GIGA_ASK.search(message.content):
+            sent = await message.channel.send(random.choice(GIGA_REPLIES))
+            self.awaiting_reply[message.channel.id] = (sent.id, time.time())
+        if DOOMER.search(message.content) and self.should_respond(message.guild):
+            now = time.time()
+            if now - self.last_doomer.get(message.channel.id, 0) >= DOOMER_COOLDOWN:
+                self.last_doomer[message.channel.id] = now
+                try:
+                    await message.channel.send(
+                        DOOMER_REPLY, file=discord.File(DOOMER_VIDEO)
+                    )
+                except (discord.HTTPException, OSError):
+                    pass
+        text_lower = message.content.lower()
+        changed = False
+        for w in self.custom:
+            n = len(re.findall(rf"\b{re.escape(w)}s?\b", text_lower))
+            if n:
+                self.custom[w] += n
+                changed = True
+        if changed:
+            self.save_count()
+        if message.content.strip().lower() == "!smoov":
+            await message.channel.send(f"Smoov count: {self.smoov}")
+            return
+        smoov_hits = len(SMOOV.findall(message.content))
+        if smoov_hits:
+            self.smoov += smoov_hits
+            self.save_count()
+        if message.content.strip().lower() == "!nword":
+            recent = self.history[-HISTORY_SHOWN:]
+            if not recent:
+                text = f"N-word count: {self.count}\nNo previous counts yet."
+            else:
+                text = f"N-word count: {self.count}\nPrevious counts:\n" + "\n".join(
+                    f"#{h['count']} - <t:{h['ts']}:f>" for h in reversed(recent)
+                )
+            await message.channel.send(text)
+            return
+        hits = len(WORDS.findall(message.content))
+        if hits > SPAM_THRESHOLD and self.should_respond(message.guild):
+            try:
+                await message.channel.send(SPAM_GIF)
+            except discord.HTTPException:
+                pass
+        if hits:
+            before = self.count
+            now = int(time.time())
+            for _ in range(hits):
+                self.count += 1
+                self.history.append({"count": self.count, "ts": now})
+            self.history = self.history[-HISTORY_KEPT:]
             self.save_count()
             try:
-                await message.channel.send(f"N-word count: {self.count}")
-            except discord.HTTPException:
+                if self.count // MILESTONE_EVERY > before // MILESTONE_EVERY:
+                    await message.channel.send(
+                        MILESTONE_TEXT, file=discord.File(MILESTONE_IMAGE)
+                    )
+            except (discord.HTTPException, OSError):
                 pass
 
 

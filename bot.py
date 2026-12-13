@@ -260,6 +260,7 @@ class NWordBot(discord.Client):
         self.custom = self.load_custom()
         self.status_revert_task = None
         self.extra_gifs = self.load_extra_gifs()
+        self.wt_off = self.load_wt_off()  # guild ids with War Thunder posts turned off
         self.wt_seen = self.load_wt_seen()  # changelog ids already handled; None until first check
         self.voice_since = {}  # voice channel id -> when it became occupied
         self.voice_announced = set()  # channel ids already posted for this stretch
@@ -284,6 +285,12 @@ class NWordBot(discord.Client):
         except Exception:
             return {}
 
+    def load_wt_off(self):
+        try:
+            return set(json.loads(COUNT_FILE.read_text()).get("wt_off", []))
+        except Exception:
+            return set()
+
     def load_wt_seen(self):
         try:
             return json.loads(COUNT_FILE.read_text()).get("wt_seen")
@@ -304,7 +311,7 @@ class NWordBot(discord.Client):
         COUNT_FILE.write_text(json.dumps(
                 {"count": self.count, "history": self.history, "smoov": self.smoov,
                  "custom": self.custom, "gifs": self.extra_gifs,
-                 "wt_seen": self.wt_seen}
+                 "wt_seen": self.wt_seen, "wt_off": sorted(self.wt_off)}
             ))
 
     async def setup_hook(self):
@@ -333,6 +340,23 @@ class NWordBot(discord.Client):
         # Prefer the plainest name ("bots", "bot-commands") over e.g. "bot-logs".
         candidates.sort(key=lambda c: (c.name.lower() not in ("bots", "bot", "bot-commands", "bot-spam"), c.position))
         return candidates[0] if candidates else None
+
+    async def wtupdates_command(self, message: discord.Message, arg):
+        """!wtupdates [on|off]: show or change whether this server gets War Thunder update posts."""
+        gid = message.guild.id
+        if arg is None:
+            state = "off" if gid in self.wt_off else "on"
+            await message.channel.send(f"War Thunder update posts are {state}. Use !wtupdates on or !wtupdates off.")
+            return
+        if not message.channel.permissions_for(message.author).manage_guild:
+            await message.channel.send("You need Manage Server to change War Thunder update posts.")
+            return
+        if arg == "off":
+            self.wt_off.add(gid)
+        else:
+            self.wt_off.discard(gid)
+        self.save_count()
+        await message.channel.send(f"War Thunder update posts are now {arg}.")
 
     async def check_warthunder(self):
         async with aiohttp.ClientSession() as session:
@@ -371,6 +395,8 @@ class NWordBot(discord.Client):
             if entry["date"]:
                 embed.set_footer(text=f"War Thunder | {entry['date']}")
             for guild in self.guilds:
+                if guild.id in self.wt_off:
+                    continue
                 ch = self.bots_channel(guild)
                 if ch is None:
                     continue
@@ -954,6 +980,10 @@ class NWordBot(discord.Client):
                 await message.reply(random.choice(COMEBACKS), mention_author=False)
             except discord.HTTPException:
                 pass
+            return
+        wt_cmd = re.match(r"!wtupdates(?:\s+(on|off))?\s*$", message.content.strip().lower())
+        if wt_cmd:
+            await self.wtupdates_command(message, wt_cmd.group(1))
             return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)

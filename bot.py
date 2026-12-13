@@ -14,6 +14,19 @@ import yt_dlp
 import imageio_ffmpeg
 
 TOKEN = os.getenv("DISCORD_TOKEN")
+# Errors are saved as text files here. Point ERRORS_DIR at a mounted volume to keep them across deploys.
+ERRORS_DIR = Path(os.getenv("ERRORS_DIR", "errors"))
+
+
+def log_error(kind: str, details: str) -> None:
+    """Print the error and save it to ERRORS_DIR/<timestamp>-<kind>.txt."""
+    print(f"{kind}: {details}", flush=True)
+    try:
+        ERRORS_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        (ERRORS_DIR / f"{stamp}-{time.time_ns() % 1000000:06d}-{kind}.txt").write_text(details[:20000])
+    except OSError:
+        pass
 # Set COUNT_FILE to a path on a mounted volume to keep the count across deploys.
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
@@ -24,10 +37,11 @@ GROK_LINK = "https://grok.com"
 # Set XAI_API_KEY to let people talk to Grok through the bot ( <question>).
 # Any OpenAI-compatible provider works via AI_BASE_URL and AI_MODEL.
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.x.ai/v1")
-AI_MODEL = os.getenv("AI_MODEL", "grok-4")
+# Comma-separated; each is tried in order until one works.
+AI_MODELS = [m.strip() for m in os.getenv("AI_MODEL", "grok-4.7,grok-4.3,grok-4").split(",") if m.strip()]
 AI_SYSTEM = (
-    "You are Grok, a helpful and maximally truthful AI built by xAI. "
-    "Be clear, direct, and a little witty. Keep replies reasonably concise for Discord."
+    "You are Grok, a helpful and maximally truthful AI. "
+    "Be clear, direct, and concise for Discord."
 )
 AI_COOLDOWN = 5  # seconds between AI requests per user
 
@@ -228,7 +242,7 @@ class NWordBot(discord.Client):
             try:
                 await self.check_voice_marathons()
             except Exception as e:
-                print(f"voice check failed: {e!r}", flush=True)
+                log_error("voice-check", repr(e))
             await asyncio.sleep(VOICE_CHECK_INTERVAL)
 
     async def send_marathon(self, ch, hours: int):
@@ -378,7 +392,7 @@ class NWordBot(discord.Client):
                 try:
                     await asyncio.wait_for(asyncio.to_thread(run), timeout=180)
                 except Exception as e:
-                    print(f"download failed for {url}: {e}", flush=True)
+                    log_error("download", f"{url}\n{e}")
                     text = "Couldn't download a video from that link."
                     if "instagram.com" in url and not cookies and (
                         "cookies" in str(e) or "login" in str(e).lower()
@@ -431,7 +445,7 @@ class NWordBot(discord.Client):
             await message.reply("Ask me something after .", mention_author=False)
             return True
         payload = {
-            "model": AI_MODEL,
+            "model": AI_MODELS[0],
             "messages": [
                 {"role": "system", "content": AI_SYSTEM},
                 {"role": "user", "content": context + prompt[:2000]},
@@ -439,23 +453,32 @@ class NWordBot(discord.Client):
             "max_tokens": 800,
             "temperature": 0.7,
         }
+        status = None
+        data = None
         try:
             async with message.channel.typing():
                 async with aiohttp.ClientSession() as session:
-                    async with session.post(
-                        f"{AI_BASE_URL.rstrip('/')}/chat/completions",
-                        json=payload,
-                        headers={"Authorization": f"Bearer {key}"},
-                        timeout=aiohttp.ClientTimeout(total=60),
-                    ) as resp:
-                        data = await resp.json()
-                        if resp.status != 200:
-                            print(f"AI error {resp.status}: {data}", flush=True)
-                            raise RuntimeError("bad status")
+                    for model in AI_MODELS:
+                        payload["model"] = model
+                        async with session.post(
+                            f"{AI_BASE_URL.rstrip('/')}/chat/completions",
+                            json=payload,
+                            headers={"Authorization": f"Bearer {key}"},
+                            timeout=aiohttp.ClientTimeout(total=60),
+                        ) as resp:
+                            status = resp.status
+                            data = await resp.json()
+                        if status == 200:
+                            break
+                        log_error("ai-api", f"HTTP {status} on {model}\n{data}")
+                        if status in (401, 403, 429):
+                            break  # key or rate problem; another model won't help
+                if status != 200:
+                    raise RuntimeError(f"HTTP {status}")
             answer = data["choices"][0]["message"]["content"].strip()
         except Exception as e:
-            print(f"AI request failed: {e}", flush=True)
-            await message.reply("Grok isn't answering right now.", mention_author=False)
+            log_error("ai-request", repr(e))
+            await message.reply(f"Grok isn't answering right now{f' (HTTP {status})' if status else ''}.", mention_author=False)
             return True
         await message.reply(
             answer[:1900] or "...",
@@ -463,6 +486,38 @@ class NWordBot(discord.Client):
             allowed_mentions=discord.AllowedMentions.none(),
         )
         return True
+
+    async def show_errors(self, message: discord.Message):
+        if not message.channel.permissions_for(message.author).manage_guild:
+            await message.channel.send("You need Manage Server to use !errors.")
+            return
+        files = sorted(ERRORS_DIR.glob("*.txt"), reverse=True) if ERRORS_DIR.is_dir() else []
+        arg = message.content.split(maxsplit=1)[1].strip() if " " in message.content.strip() else ""
+        if arg.lower() == "clear":
+            for f in files:
+                f.unlink(missing_ok=True)
+            await message.channel.send(f"Deleted {len(files)} error file(s).")
+            return
+        if not files:
+            await message.channel.send("No errors saved.")
+            return
+        if arg.isdigit() and 1 <= int(arg) <= len(files):
+            f = files[int(arg) - 1]
+            body = f.read_text(errors="replace")
+            if len(body) > 1800:
+                body = body[:1800] + "\n... (truncated)"
+            safe = body.replace("```", "'''")
+            await message.channel.send(
+                f"**{f.name}**\n```\n{safe}\n```",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return
+        lines = [f"{i}. {f.name}" for i, f in enumerate(files[:15], 1)]
+        more = f"\n...and {len(files) - 15} older" if len(files) > 15 else ""
+        await message.channel.send(
+            "Saved errors (newest first). Use !errors <number> to read one, "
+            "!errors clear to delete all:\n" + "\n".join(lines) + more
+        )
 
     async def clear_own_messages(self, message: discord.Message):
         perms = message.channel.permissions_for(message.author)
@@ -573,7 +628,7 @@ class NWordBot(discord.Client):
         try:
             await self.change_presence(activity=discord.Game(name=text))
         except Exception as e:
-            print(f"status update failed: {e!r}", flush=True)
+            log_error("status-update", repr(e))
 
     async def update_status(self, name: str):
         # Every message to the bot restarts the 5 minute revert timer.
@@ -627,6 +682,9 @@ class NWordBot(discord.Client):
             await self.download_video(
                 message, INSTAGRAM_URL, "Usage: !ig <link to an Instagram reel or post>"
             )
+            return
+        if re.match(r"!errors\b", message.content.strip().lower()):
+            await self.show_errors(message)
             return
         if message.content.strip().lower().startswith("!gif"):
             await self.make_gif(message)

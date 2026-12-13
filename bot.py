@@ -175,7 +175,14 @@ class NWordBot(discord.Client):
             return
         if await self.handle_word_command(message):
             return
-        if GIGA_ASK.search(message.content) and self.should_respond(message.guild):
+        has_image = any(
+            (a.content_type or "").startswith("image/") for a in message.attachments
+        )
+        if (
+            has_image
+            and GIGA_ASK.search(message.content)
+            and self.should_respond(message.guild)
+        ):
             await message.channel.send(random.choice(GIGA_REPLIES))
         if DOOMER.search(message.content) and self.should_respond(message.guild):
             now = time.time()

@@ -112,12 +112,6 @@ intents.message_content = True
 
 
 class NWordBot(discord.Client):
-    def should_respond(self, guild: discord.Guild) -> bool:
-        """Auto-replies fire 50% of the time when nobody is in voice chat."""
-        if any(vc.members for vc in guild.voice_channels + guild.stage_channels):
-            return True
-        return random.random() < 0.5
-
     def __init__(self):
         super().__init__(intents=intents)
         self.count, self.history = self.load_state()
@@ -251,7 +245,7 @@ class NWordBot(discord.Client):
         if has_trigger and GIGA_ASK.search(message.content):
             sent = await message.channel.send(random.choice(GIGA_REPLIES))
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())
-        if DOOMER.search(message.content) and self.should_respond(message.guild):
+        if DOOMER.search(message.content):
             now = time.time()
             if now - self.last_doomer.get(message.channel.id, 0) >= DOOMER_COOLDOWN:
                 self.last_doomer[message.channel.id] = now
@@ -288,7 +282,7 @@ class NWordBot(discord.Client):
             await message.channel.send(text)
             return
         hits = len(WORDS.findall(message.content))
-        if hits > SPAM_THRESHOLD and self.should_respond(message.guild):
+        if hits > SPAM_THRESHOLD:
             try:
                 await message.channel.send(SPAM_GIF)
             except discord.HTTPException:

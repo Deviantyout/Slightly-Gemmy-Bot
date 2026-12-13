@@ -31,6 +31,16 @@ DOOMER = re.compile(
 DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
 DOOMER_REPLY = "smoov off twin"
 DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
+INSULT = re.compile(
+    r"\b(stupid|dumb|idiot|retard(ed)?|trash|garbage|useless|shut up|stfu|suck|sucks|"
+    r"ugly|lame|cringe|bad bot|worst|annoying|moron|loser|fuck you|fuck off|kys|hate you|"
+    r"fuck(ing)? (bot|you)|bot sucks)\b",
+    re.IGNORECASE,
+)
+AIMED_AT_BOT = re.compile(r"\b(bot|you|u|ur|your|youre|you're)\b", re.IGNORECASE)
+INSULT_REPLY = "blow ur shit smoov off"
+INSULT_WINDOW = 60  # seconds after a giga reply that the next message is checked
+
 GIGA_REPLIES = [
     ">random giga",
     ">so not giga",
@@ -92,6 +102,7 @@ class NWordBot(discord.Client):
         super().__init__(intents=intents)
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
+        self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
 
@@ -190,6 +201,19 @@ class NWordBot(discord.Client):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
+        pending = self.awaiting_reply.pop(message.channel.id, None)
+        if pending and time.time() - pending[1] <= INSULT_WINDOW:
+            replied_to_bot = (
+                message.reference is not None
+                and message.reference.message_id == pending[0]
+            )
+            aimed = (
+                replied_to_bot
+                or self.user in message.mentions
+                or AIMED_AT_BOT.search(message.content)
+            )
+            if aimed and INSULT.search(message.content):
+                await message.reply(INSULT_REPLY, mention_author=True)
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)
             return
@@ -197,7 +221,8 @@ class NWordBot(discord.Client):
             return
         has_trigger = bool(message.attachments) or "?" in message.content
         if has_trigger and GIGA_ASK.search(message.content):
-            await message.channel.send(random.choice(GIGA_REPLIES))
+            sent = await message.channel.send(random.choice(GIGA_REPLIES))
+            self.awaiting_reply[message.channel.id] = (sent.id, time.time())
         if DOOMER.search(message.content) and self.should_respond(message.guild):
             now = time.time()
             if now - self.last_doomer.get(message.channel.id, 0) >= DOOMER_COOLDOWN:

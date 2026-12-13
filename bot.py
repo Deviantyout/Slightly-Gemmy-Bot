@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import random
@@ -79,6 +80,10 @@ GIGA_REPLIES = [
 ]
 
 SPAM_THRESHOLD = 2  # more than this many in one message triggers the gif
+VOICE_MARATHON_GIF = "https://static.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/f3/8a/nk9w2fWhJ72RNg.mp4"
+VOICE_MARATHON_TEXT = "5 Hours wasted doing nothing award"
+VOICE_MARATHON_SECONDS = 5 * 60 * 60
+VOICE_CHECK_INTERVAL = 30  # seconds
 SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
 
 MILESTONE_EVERY = 10
@@ -119,6 +124,8 @@ class NWordBot(discord.Client):
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
+        self.voice_since = {}  # voice channel id -> when it became occupied
+        self.voice_announced = set()  # channel ids already posted for this stretch
 
     def load_state(self):
         try:
@@ -145,6 +152,42 @@ class NWordBot(discord.Client):
                 {"count": self.count, "history": self.history, "smoov": self.smoov,
                  "custom": self.custom}
             ))
+
+    async def setup_hook(self):
+        self.loop.create_task(self.voice_marathon_loop())
+
+    async def voice_marathon_loop(self):
+        await self.wait_until_ready()
+        while not self.is_closed():
+            try:
+                await self.check_voice_marathons()
+            except Exception as e:
+                print(f"voice check failed: {e!r}", flush=True)
+            await asyncio.sleep(VOICE_CHECK_INTERVAL)
+
+    async def check_voice_marathons(self):
+        now = time.time()
+        occupied = set()
+        for guild in self.guilds:
+            for ch in guild.voice_channels + guild.stage_channels:
+                if not any(not m.bot for m in ch.members):
+                    continue
+                occupied.add(ch.id)
+                start = self.voice_since.setdefault(ch.id, now)
+                if (
+                    now - start >= VOICE_MARATHON_SECONDS
+                    and ch.id not in self.voice_announced
+                ):
+                    self.voice_announced.add(ch.id)
+                    try:
+                        await ch.send(f"{VOICE_MARATHON_TEXT}\n{VOICE_MARATHON_GIF}")
+                    except discord.HTTPException:
+                        pass
+        # Forget channels that emptied so the next stretch starts fresh.
+        for cid in list(self.voice_since):
+            if cid not in occupied:
+                del self.voice_since[cid]
+                self.voice_announced.discard(cid)
 
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)

@@ -458,8 +458,11 @@ class NWordBot(discord.Client):
                 log_error("voice-check", repr(e))
             await asyncio.sleep(VOICE_CHECK_INTERVAL)
 
-    async def send_marathon(self, ch, hours: int):
-        text = VOICE_MARATHON_TEXT.format(hours=hours)
+    async def send_marathon(self, vc, hours: int):
+        ch = self.bots_channel(vc.guild)
+        if ch is None:
+            return
+        text = VOICE_MARATHON_TEXT.format(hours=hours) + f" ({vc.name})"
         try:
             await ch.send(f"{text}\n{random.choice(self.all_gifs())}")
         except discord.HTTPException:

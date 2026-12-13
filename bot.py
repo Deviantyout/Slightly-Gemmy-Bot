@@ -81,6 +81,7 @@ GIGA_REPLIES = [
 
 SPAM_THRESHOLD = 2  # more than this many in one message triggers the gif
 VOICE_MARATHON_GIF = "https://static.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/f3/8a/nk9w2fWhJ72RNg.mp4"
+VOICE_MARATHON_TEXT = "5 Hours wasted doing nothing award"
 VOICE_MARATHON_SECONDS = 5 * 60 * 60
 VOICE_CHECK_INTERVAL = 30  # seconds
 SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
@@ -185,7 +186,7 @@ class NWordBot(discord.Client):
                 ):
                     self.voice_announced.add(ch.id)
                     try:
-                        await ch.send(VOICE_MARATHON_GIF)
+                        await ch.send(f"{VOICE_MARATHON_TEXT}\n{VOICE_MARATHON_GIF}")
                     except discord.HTTPException:
                         pass
         # Forget channels that emptied so the next stretch starts fresh.

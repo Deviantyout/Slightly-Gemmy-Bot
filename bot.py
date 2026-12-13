@@ -34,7 +34,9 @@ DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
 INSULT = re.compile(
     r"\b(stupid|dumb|idiot|retard(ed)?|trash|garbage|useless|shut up|stfu|suck|sucks|"
     r"ugly|lame|cringe|bad bot|worst|annoying|moron|loser|fuck you|fuck off|kys|hate you|"
-    r"fuck(ing)? (bot|you)|bot sucks)\b",
+    r"fuck(ing)? (bot|you|u|off)|f you|bot sucks|jeet|jeet bot|bitch|asshole|dumbass|"
+    r"shithead|shit bot|piece of shit|dogshit|bozo|clown|clanker|go to hell|go die|"
+    r"kill yourself|fuck your mom|nobody likes you|stop talking|sit down|mid bot|pos)\b",
     re.IGNORECASE,
 )
 AIMED_AT_BOT = re.compile(r"\b(bot|you|u|ur|your|youre|you're)\b", re.IGNORECASE)

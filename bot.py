@@ -89,6 +89,24 @@ CLEAR_MAX = 1000
 HISTORY_SHOWN = 10
 HISTORY_KEPT = 1000
 
+# Insults aimed at the bot: it must be mentioned (or replied to) AND the message
+# must contain one of these words.
+INSULTS = re.compile(
+    r"\b(stupid|dumb|idiot|useless|trash|garbage|suck|sucks|worthless|"
+    r"shut up|moron|loser|annoying|bad bot|ugly|clown)\b",
+    re.IGNORECASE,
+)
+COMEBACKS = [
+    "Bold words from someone arguing with a script.",
+    "I run 24/7 without complaining. Can you say the same?",
+    "Cool story. Your message is still getting counted.",
+    "I'd roast you back, but you've already done it to yourself.",
+    "Insulting a bot: peak human achievement.",
+    "I've seen your message history. You first.",
+    "Say that again, I need the engagement numbers.",
+    "Error 404: care not found.",
+]
+
 intents = discord.Intents.default()
 intents.message_content = True
 
@@ -203,6 +221,7 @@ class NWordBot(discord.Client):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
+        insulted = False
         pending = self.awaiting_reply.pop(message.channel.id, None)
         if pending and time.time() - pending[1] <= INSULT_WINDOW:
             replied_to_bot = (
@@ -216,6 +235,13 @@ class NWordBot(discord.Client):
             )
             if aimed and INSULT.search(message.content):
                 await message.reply(INSULT_REPLY, mention_author=True)
+                insulted = True
+        if not insulted and self.user in message.mentions and INSULTS.search(message.content):
+            try:
+                await message.reply(random.choice(COMEBACKS), mention_author=False)
+            except discord.HTTPException:
+                pass
+            return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)
             return

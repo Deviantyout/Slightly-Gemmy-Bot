@@ -74,6 +74,27 @@ JOIN_TEXT = (
     "This bot is brought to you by Lord Deviantyout, his gracefulness."
 )
 GROK_LINK = "https://grok.com"
+LOCATE_BRIDGE_VIDEO = "https://media.discordapp.net/attachments/573998802969559085/1581627311294386227/video.mp4?ex=6b1fccb8&is=6b1e7b38&hm=3b7ddc180309cb8dcaecaace07d51a504b907a00b97a02c5bc6f774e46b8bfc9&"
+COMMANDS_TEXT = (
+    "**Commands**\n"
+    "`!commands` (or `!help`) - show this list\n"
+    "`!words` - show every counted word and its count\n"
+    "`!count <word>` - show the count for one word\n"
+    "`!nword` - n-word count and recent history\n"
+    "`!smoov` - smoov count\n"
+    "`!addword <word>` / `!removeword <word>` - start or stop counting a word (Manage Server)\n"
+    "`!gifs` - how many gifs are in the voice marathon rotation\n"
+    "`!addgif <url>` / `!removegif <url>` - add or remove a rotation gif (Manage Server)\n"
+    "`!gif` - turn an attached video (or the video in the message you reply to) into a gif\n"
+    "`!x <link>` - download the video from an X/Twitter post\n"
+    "`!ig <link>` - download an Instagram reel or post video\n"
+    "`!grok <question>` - ask Grok (also works by saying grok or mentioning the bot)\n"
+    "`!wtlatest` - post the newest War Thunder update\n"
+    "`!wtupdates [on|off]` - show or toggle automatic War Thunder update posts (Manage Server to change)\n"
+    "`!clear [n]` - delete the bot's recent messages (Manage Messages)\n"
+    "`!errors [number|clear]` - view or clear saved bot errors (Manage Server)\n"
+    "`!Locate bridge` - joke command"
+)
 TRANSLATE_SYSTEM = (
     "You are a translation filter for a chat. If the user's message is already in English, "
     "or has no real language in it (names, emoji, slang like lol, code), reply with exactly: ENGLISH. "
@@ -1010,6 +1031,12 @@ class NWordBot(discord.Client):
         wt_cmd = re.match(r"!wtupdates(?:\s+(on|off))?\s*$", message.content.strip().lower())
         if wt_cmd:
             await self.wtupdates_command(message, wt_cmd.group(1))
+            return
+        if re.match(r"!(commands|help)\s*$", message.content.strip().lower()):
+            await message.channel.send(COMMANDS_TEXT)
+            return
+        if re.match(r"!locate\s+bridge\s*$", message.content.strip().lower()):
+            await message.channel.send(LOCATE_BRIDGE_VIDEO)
             return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)

@@ -221,6 +221,7 @@ VOICE_MARATHON_TEXT = "{hours} Hours wasted doing nothing award"
 VOICE_REPEAT_SECONDS = 3 * 60 * 60  # every 3 hours, on a coin flip
 VOICE_MARATHON_SECONDS = 5 * 60 * 60
 MARATHON_SONG = Path(__file__).parent / "assets" / "chud_creep.mov"
+MARATHON_ANNOUNCE = Path(__file__).parent / "assets" / "announce.mp3"  # "The goy have gone insane"
 MARATHON_SONG_SECONDS = 60  # only play this much of the song
 MARATHON_SONG_MAX = 3 * 60  # safety cutoff, seconds
 VOICE_CHECK_INTERVAL = 30  # seconds
@@ -481,12 +482,19 @@ class NWordBot(discord.Client):
             client = await vc.connect(timeout=30)
             done = asyncio.Event()
             loop = asyncio.get_running_loop()
-            source = discord.FFmpegOpusAudio(
-                str(MARATHON_SONG), executable=imageio_ffmpeg.get_ffmpeg_exe(),
-                before_options="-nostdin", options=f"-vn -t {MARATHON_SONG_SECONDS}",
-            )
-            client.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
-            await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            for path, opts in (
+                (MARATHON_ANNOUNCE, "-vn"),
+                (MARATHON_SONG, f"-vn -t {MARATHON_SONG_SECONDS}"),
+            ):
+                if not path.exists():
+                    continue
+                done.clear()
+                source = discord.FFmpegOpusAudio(
+                    str(path), executable=ffmpeg, before_options="-nostdin", options=opts,
+                )
+                client.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
+                await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)
         except Exception as e:
             log_error("voice-song", repr(e))
         finally:

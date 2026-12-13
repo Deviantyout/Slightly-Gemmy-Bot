@@ -45,6 +45,9 @@ AI_SYSTEM = (
     "You are Grok, a helpful and maximally truthful AI. "
     "Be clear, direct, and concise for Discord."
 )
+AI_EXEMPT_USER_ID = 247209774960082945  # no hourly limit
+AI_HOURLY_LIMIT = 4  # AI requests per user per hour
+AI_LIMIT_TEXT = "Broke goy detected Pay deviant 5 shekels or wait"
 AI_COOLDOWN = 5  # seconds between AI requests per user
 AI_IMAGE_MODEL = os.getenv("AI_IMAGE_MODEL", "grok-imagine-image-2.0")
 IMAGE_COOLDOWN = 20  # seconds between image requests per user (each costs money)
@@ -199,6 +202,7 @@ class NWordBot(discord.Client):
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
         self.last_ai = {}  # user id -> time of last AI request
+        self.ai_uses = {}  # user id -> timestamps of AI requests in the last hour
         self.last_image = {}  # user id -> time of last image request
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
@@ -483,6 +487,14 @@ class NWordBot(discord.Client):
         if not key:
             return False
         now = time.time()
+        if message.author.id != AI_EXEMPT_USER_ID:
+            uses = [t for t in self.ai_uses.get(message.author.id, []) if now - t < 3600]
+            if len(uses) >= AI_HOURLY_LIMIT:
+                self.ai_uses[message.author.id] = uses
+                await message.reply(AI_LIMIT_TEXT, mention_author=False)
+                return True
+            uses.append(now)
+            self.ai_uses[message.author.id] = uses
         if now - self.last_ai.get(message.author.id, 0) < AI_COOLDOWN:
             await message.reply("Slow down a sec.", mention_author=False)
             return True

@@ -123,7 +123,9 @@ IDLE_STATUSES = [
     STATUS_TEXT,
     "Bibi please help me",
     "Pit help me",
-    "Thank Neymar",
+    "Thank You netanyahu",
+    "saar please don't redeem",
+    "I fart in ur general direction",
 ]
 
 STATUS_REVERT_SECONDS = 5 * 60  # idle time before the default status returns

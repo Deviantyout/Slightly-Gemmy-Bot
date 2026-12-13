@@ -135,6 +135,15 @@ class NWordBot(discord.Client):
             return
         if await self.handle_word_command(message):
             return
+        if self.user in message.mentions:
+            lines = [f"nword: {self.count}", f"smoov: {self.smoov}"]
+            lines += [f"{w}: {c}" for w, c in sorted(self.custom.items())]
+            await message.reply(
+                "I count words. Current totals:\n" + "\n".join(lines)
+                + "\nTry !words, !count <word>, or !nword for history.",
+                mention_author=False,
+            )
+            return
         text_lower = message.content.lower()
         changed = False
         for w in self.custom:

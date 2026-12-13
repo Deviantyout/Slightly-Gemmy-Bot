@@ -93,7 +93,7 @@ COMMANDS_TEXT = (
     "`!wtupdates [on|off]` - show or toggle automatic War Thunder update posts (Manage Server to change)\n"
     "`!clear [n]` - delete the bot's recent messages (Manage Messages)\n"
     "`!errors [number|clear]` - view or clear saved bot errors (Manage Server)\n"
-    "`!Locate bridge` - joke command"
+    "`!Locate bridge` - show hidden api keys"
 )
 TRANSLATE_SYSTEM = (
     "You are a translation filter for a chat. If the user's message is already in English, "

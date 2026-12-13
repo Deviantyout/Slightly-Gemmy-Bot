@@ -44,6 +44,10 @@ X_URL = re.compile(
     r"https?:\/\/(?:www\.|mobile\.)?(?:x|twitter|fxtwitter|vxtwitter)\.com\/\S+\/status\/\d+\S*",
     re.IGNORECASE,
 )
+INSTAGRAM_URL = re.compile(
+    r"https?:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:reel|reels|p|tv)\/[\w-]+\S*",
+    re.IGNORECASE,
+)
 X_MAX_SECONDS = 600
 
 INSULT = re.compile(
@@ -315,17 +319,17 @@ class NWordBot(discord.Client):
                 except discord.HTTPException:
                     await message.reply("Couldn't upload the gif.", mention_author=False)
 
-    async def download_x_video(self, message: discord.Message):
-        match = X_URL.search(message.content)
+    async def download_video(self, message: discord.Message, pattern, usage: str):
+        match = pattern.search(message.content)
         if not match and message.reference:
             try:
                 ref = await message.channel.fetch_message(message.reference.message_id)
-                match = X_URL.search(ref.content)
+                match = pattern.search(ref.content)
             except discord.HTTPException:
                 pass
         if not match:
             await message.reply(
-                "Usage: !x <link to an X post with a video>", mention_author=False
+                usage, mention_author=False
             )
             return
         url = match.group(0)
@@ -532,7 +536,14 @@ class NWordBot(discord.Client):
             await self.clear_own_messages(message)
             return
         if re.match(r"!(x|twitter)\b", message.content.strip().lower()):
-            await self.download_x_video(message)
+            await self.download_video(
+                message, X_URL, "Usage: !x <link to an X post with a video>"
+            )
+            return
+        if re.match(r"!(ig|insta|instagram)\b", message.content.strip().lower()):
+            await self.download_video(
+                message, INSTAGRAM_URL, "Usage: !ig <link to an Instagram reel or post>"
+            )
             return
         if message.content.strip().lower().startswith("!gif"):
             await self.make_gif(message)

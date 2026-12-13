@@ -169,7 +169,7 @@ class NWordBot(discord.Client):
         if GIGA_ASK.search(message.content):
             await message.channel.send(random.choice(GIGA_REPLIES))
         if DOOMER.search(message.content):
-            await message.channel.send(DOOMER_VIDEO)
+            await message.channel.send(f"smoov off twin\n{DOOMER_VIDEO}")
         text_lower = message.content.lower()
         changed = False
         for w in self.custom:

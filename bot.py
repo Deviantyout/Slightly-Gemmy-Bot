@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+import aiohttp
 import discord
 import yt_dlp
 import imageio_ffmpeg
@@ -19,6 +20,15 @@ WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
 GROK_MENTION = re.compile(r"(?<!\w)@grok\b", re.IGNORECASE)
 GROK_LINK = "https://grok.com"
+# Set XAI_API_KEY to let people talk to Grok through the bot ( <question>).
+# Any OpenAI-compatible provider works via AI_BASE_URL and AI_MODEL.
+AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.x.ai/v1")
+AI_MODEL = os.getenv("AI_MODEL", "grok-3")
+AI_SYSTEM = (
+    "You are Grok, replying inside a Discord server. Keep answers short "
+    "(under 1500 characters) and conversational."
+)
+AI_COOLDOWN = 5  # seconds between AI requests per user
 
 GIGA_ASK = re.compile(
     r"\bgiga\b[^\n]*\?"  # "giga" anywhere before a question mark
@@ -162,6 +172,7 @@ class NWordBot(discord.Client):
         super().__init__(intents=intents, activity=discord.Game(name=self.status_text))
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
+        self.last_ai = {}  # user id -> time of last AI request
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
@@ -394,6 +405,59 @@ class NWordBot(discord.Client):
                 except discord.HTTPException:
                     await message.reply("Couldn't upload the video.", mention_author=False)
 
+    async def ask_ai(self, message: discord.Message) -> bool:
+        key = os.getenv("XAI_API_KEY")
+        if not key:
+            return False
+        now = time.time()
+        if now - self.last_ai.get(message.author.id, 0) < AI_COOLDOWN:
+            await message.reply("Slow down a sec.", mention_author=False)
+            return True
+        self.last_ai[message.author.id] = now
+        prompt = GROK_MENTION.sub("", message.content).strip()
+        context = ""
+        if message.reference:
+            try:
+                ref = await message.channel.fetch_message(message.reference.message_id)
+                context = f"Message being replied to: {ref.content[:1000]}\n\n"
+            except discord.HTTPException:
+                pass
+        if not prompt and not context:
+            await message.reply("Ask me something after .", mention_author=False)
+            return True
+        payload = {
+            "model": AI_MODEL,
+            "messages": [
+                {"role": "system", "content": AI_SYSTEM},
+                {"role": "user", "content": context + prompt[:2000]},
+            ],
+            "max_tokens": 600,
+        }
+        try:
+            async with message.channel.typing():
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(
+                        f"{AI_BASE_URL.rstrip('/')}/chat/completions",
+                        json=payload,
+                        headers={"Authorization": f"Bearer {key}"},
+                        timeout=aiohttp.ClientTimeout(total=60),
+                    ) as resp:
+                        data = await resp.json()
+                        if resp.status != 200:
+                            print(f"AI error {resp.status}: {data}", flush=True)
+                            raise RuntimeError("bad status")
+            answer = data["choices"][0]["message"]["content"].strip()
+        except Exception as e:
+            print(f"AI request failed: {e}", flush=True)
+            await message.reply("Grok isn't answering right now.", mention_author=False)
+            return True
+        await message.reply(
+            answer[:1900] or "...",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+
     async def clear_own_messages(self, message: discord.Message):
         perms = message.channel.permissions_for(message.author)
         if not perms.manage_messages:
@@ -564,7 +628,8 @@ class NWordBot(discord.Client):
         if await self.handle_word_command(message):
             return
         if GROK_MENTION.search(message.content):
-            await message.reply(f"Ask Grok here: {GROK_LINK}", mention_author=False)
+            if not await self.ask_ai(message):
+                await message.reply(f"Ask Grok here: {GROK_LINK}", mention_author=False)
         if GIGA_ASK.search(message.content):
             sent = await message.channel.send(random.choice(GIGA_REPLIES))
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())

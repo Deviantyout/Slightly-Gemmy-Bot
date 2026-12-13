@@ -118,6 +118,13 @@ COMEBACKS = [
 ]
 
 STATUS_TEXT = "Dealing with Deviant's rambling"
+# Idle statuses: one is picked at random at startup and whenever the status reverts.
+IDLE_STATUSES = [
+    STATUS_TEXT,
+    "Bibi please help me",
+    "Pit help me",
+    "Thank Neymar",
+]
 
 STATUS_REVERT_SECONDS = 5 * 60  # idle time before the default status returns
 
@@ -127,13 +134,13 @@ intents.message_content = True
 
 class NWordBot(discord.Client):
     def __init__(self):
-        super().__init__(intents=intents, activity=discord.Game(name=STATUS_TEXT))
+        self.status_text = random.choice(IDLE_STATUSES)
+        super().__init__(intents=intents, activity=discord.Game(name=self.status_text))
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
-        self.status_text = STATUS_TEXT
         self.status_revert_task = None
         self.extra_gifs = self.load_extra_gifs()
         self.voice_since = {}  # voice channel id -> when it became occupied
@@ -333,7 +340,7 @@ class NWordBot(discord.Client):
 
     async def revert_status_later(self):
         await asyncio.sleep(STATUS_REVERT_SECONDS)
-        await self.set_status(STATUS_TEXT)
+        await self.set_status(random.choice(IDLE_STATUSES))
 
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:

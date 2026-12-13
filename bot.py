@@ -24,7 +24,7 @@ GIGA_ASK = re.compile(
 DOOMER = re.compile(
     r"\b(is it|its|it's|it is|am i|are we|we're|we are)\s+(so\s+)?over\b"
     r"|\bit'?s\s+(so\s+)?(joever|over for)\b"
-    r"|\b(joever|doomer|doomed|doomposting|cooked|no hope|hopeless|give up)\b"
+    r"|\b(joever|doomer|doomers|doomerism|doomed|doom ?posts?|doom ?posting|doom ?poster|doom ?scroll(ing)?|cooked|no hope|hopeless|give up)\b"
     r"|\bover for (me|us|them|him|her)\b",
     re.IGNORECASE,
 )
@@ -38,6 +38,10 @@ DOOMER_REPLIES = [
     "twin it's never over",
     "get up twin, we're so back",
     "this is not the way twin",
+    "doompost detected, sending in the smoov unit",
+    "bro really typed that out and hit send",
+    "touch grass twin, the apocalypse can wait",
+    "the doom has been reviewed and denied",
 ]
 DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
 GIGA_REPLIES = [

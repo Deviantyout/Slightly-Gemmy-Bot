@@ -85,7 +85,8 @@ VOICE_MARATHON_GIFS = [
     "https://static.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/08/fb/bwaU6q0oCpSrYI.mp4",
     "https://media.tenor.com/UH4ydwl1PbMAAAPo/abell46s-reface.mp4",
 ]
-VOICE_MARATHON_TEXT = "5 Hours wasted doing nothing award"
+VOICE_MARATHON_TEXT = "{hours} Hours wasted doing nothing award"
+VOICE_REPEAT_SECONDS = 3 * 60 * 60  # every 3 hours, on a coin flip
 VOICE_MARATHON_SECONDS = 5 * 60 * 60
 VOICE_CHECK_INTERVAL = 30  # seconds
 SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
@@ -134,8 +135,10 @@ class NWordBot(discord.Client):
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
+        self.extra_gifs = self.load_extra_gifs()
         self.voice_since = {}  # voice channel id -> when it became occupied
         self.voice_announced = set()  # channel ids already posted for this stretch
+        self.voice_3h_done = {}  # channel id -> last 3 hour multiple already flipped for
 
     def load_state(self):
         try:
@@ -156,11 +159,20 @@ class NWordBot(discord.Client):
         except Exception:
             return {}
 
+    def load_extra_gifs(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("gifs", [])
+        except Exception:
+            return []
+
+    def all_gifs(self):
+        return VOICE_MARATHON_GIFS + [g for g in self.extra_gifs if g not in VOICE_MARATHON_GIFS]
+
     def save_count(self):
         COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
         COUNT_FILE.write_text(json.dumps(
                 {"count": self.count, "history": self.history, "smoov": self.smoov,
-                 "custom": self.custom}
+                 "custom": self.custom, "gifs": self.extra_gifs}
             ))
 
     async def setup_hook(self):
@@ -175,6 +187,13 @@ class NWordBot(discord.Client):
                 print(f"voice check failed: {e!r}", flush=True)
             await asyncio.sleep(VOICE_CHECK_INTERVAL)
 
+    async def send_marathon(self, ch, hours: int):
+        text = VOICE_MARATHON_TEXT.format(hours=hours)
+        try:
+            await ch.send(f"{text}\n{random.choice(self.all_gifs())}")
+        except discord.HTTPException:
+            pass
+
     async def check_voice_marathons(self):
         now = time.time()
         occupied = set()
@@ -184,20 +203,25 @@ class NWordBot(discord.Client):
                     continue
                 occupied.add(ch.id)
                 start = self.voice_since.setdefault(ch.id, now)
+                elapsed = now - start
                 if (
-                    now - start >= VOICE_MARATHON_SECONDS
+                    elapsed >= VOICE_MARATHON_SECONDS
                     and ch.id not in self.voice_announced
                 ):
                     self.voice_announced.add(ch.id)
-                    try:
-                        await ch.send(f"{VOICE_MARATHON_TEXT}\n{random.choice(VOICE_MARATHON_GIFS)}")
-                    except discord.HTTPException:
-                        pass
+                    await self.send_marathon(ch, 5)
+                n = int(elapsed // VOICE_REPEAT_SECONDS)
+                if n > self.voice_3h_done.get(ch.id, 0):
+                    self.voice_3h_done[ch.id] = n
+                    # 15h, 30h... already got the 5 hour post; skip the flip.
+                    if (n * 3) % 5 != 0 and random.random() < 0.5:
+                        await self.send_marathon(ch, n * 3)
         # Forget channels that emptied so the next stretch starts fresh.
         for cid in list(self.voice_since):
             if cid not in occupied:
                 del self.voice_since[cid]
                 self.voice_announced.discard(cid)
+                self.voice_3h_done.pop(cid, None)
 
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)
@@ -260,6 +284,32 @@ class NWordBot(discord.Client):
                     return True
                 del self.custom[arg]
                 await message.channel.send(f"Stopped counting \"{arg}\".")
+            self.save_count()
+        elif cmd == "!gifs":
+            await message.channel.send(
+                f"{len(self.all_gifs())} gifs in the rotation "
+                f"({len(self.extra_gifs)} added with !addgif)."
+            )
+        elif cmd in ("!addgif", "!removegif"):
+            if not message.channel.permissions_for(message.author).manage_guild:
+                await message.channel.send(f"You need Manage Server to use {cmd}.")
+                return True
+            url = parts[1] if len(parts) > 1 else ""
+            if not re.match(r"https?://\S+$", url):
+                await message.channel.send(f"Usage: {cmd} <gif url>")
+                return True
+            if cmd == "!addgif":
+                if url in self.all_gifs():
+                    await message.channel.send("That gif is already in the rotation.")
+                    return True
+                self.extra_gifs.append(url)
+                await message.channel.send(f"Added. {len(self.all_gifs())} gifs in the rotation.")
+            else:
+                if url not in self.extra_gifs:
+                    await message.channel.send("That gif isn't in the added list.")
+                    return True
+                self.extra_gifs.remove(url)
+                await message.channel.send("Removed.")
             self.save_count()
         else:
             return False

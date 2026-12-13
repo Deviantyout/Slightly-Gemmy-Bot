@@ -489,8 +489,17 @@ class NWordBot(discord.Client):
                 log_error("voice-song", f"missing Connect/Speak in {vc.name}")
                 return
             client = await vc.connect(timeout=30)
-            dave = getattr(client, "dave_protocol_version", None)
-            print(f"voice: discord.py {discord.__version__} dave={dave} opus={discord.opus.is_loaded()}", flush=True)
+            conn = client._connection
+            # Wait for the DAVE (E2EE) handshake; audio sent before it finishes is dropped.
+            for _ in range(100):
+                if conn.can_encrypt or conn.dave_protocol_version == 0:
+                    break
+                await asyncio.sleep(0.1)
+            print(
+                f"voice: discord.py {discord.__version__} dave_version={conn.dave_protocol_version} "
+                f"can_encrypt={conn.can_encrypt} mode={client.mode} connected={client.is_connected()}",
+                flush=True,
+            )
             if isinstance(vc, discord.StageChannel):
                 try:
                     await guild.me.edit(suppress=False)
@@ -514,6 +523,8 @@ class NWordBot(discord.Client):
                         print(f"voice-play error: {e!r}", flush=True)
                     loop.call_soon_threadsafe(done.set)
                 client.play(source, after=_after)
+                await asyncio.sleep(1)
+                print(f"voice: playing={client.is_playing()} can_encrypt={conn.can_encrypt}", flush=True)
                 await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)
         except Exception as e:
             log_error("voice-song", repr(e) + " " + traceback.format_exc())

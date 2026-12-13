@@ -131,6 +131,7 @@ class NWordBot(discord.Client):
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
+        self.status_text = None
         self.extra_gifs = self.load_extra_gifs()
         self.voice_since = {}  # voice channel id -> when it became occupied
         self.voice_announced = set()  # channel ids already posted for this stretch
@@ -311,9 +312,24 @@ class NWordBot(discord.Client):
             return False
         return True
 
+    async def update_status(self, name: str):
+        text = f"Dealing with {name}'s goyslop"
+        if text == self.status_text:
+            return
+        self.status_text = text
+        try:
+            await self.change_presence(activity=discord.Game(name=text))
+        except Exception as e:
+            print(f"status update failed: {e!r}", flush=True)
+
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
+        ref = message.reference.resolved if message.reference else None
+        if self.user in message.mentions or (
+            isinstance(ref, discord.Message) and ref.author == self.user
+        ):
+            await self.update_status(message.author.display_name)
         insulted = False
         pending = self.awaiting_reply.pop(message.channel.id, None)
         if pending and time.time() - pending[1] <= INSULT_WINDOW:

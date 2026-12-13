@@ -358,7 +358,7 @@ class NWordBot(discord.Client):
         self.save_count()
         await message.channel.send(f"War Thunder update posts are now {arg}.")
 
-    async def check_warthunder(self):
+    async def fetch_wt_entries(self) -> list[dict]:
         async with aiohttp.ClientSession() as session:
             async with session.get(
                 WT_CHANGELOG_URL,
@@ -367,10 +367,42 @@ class NWordBot(discord.Client):
             ) as resp:
                 if resp.status != 200:
                     log_error("warthunder-fetch", f"HTTP {resp.status}")
-                    return
+                    return []
                 entries = parse_wt_changelog(await resp.text())
         if not entries:
             log_error("warthunder-parse", "no changelog entries found; page layout may have changed")
+        return entries
+
+    @staticmethod
+    def wt_embed(entry: dict) -> discord.Embed:
+        embed = discord.Embed(
+            title=entry["title"][:256],
+            url=entry["url"],
+            description=entry["description"][:1500] or None,
+            color=0x8B6B3E,
+        )
+        if entry["image"]:
+            embed.set_image(url=entry["image"])
+        if entry["date"]:
+            embed.set_footer(text=f"War Thunder | {entry['date']}")
+        return embed
+
+    async def wtlatest_command(self, message: discord.Message):
+        """!wtlatest: post the newest War Thunder update right now."""
+        try:
+            entries = await self.fetch_wt_entries()
+        except Exception as e:
+            log_error("warthunder-latest", repr(e))
+            entries = []
+        if not entries:
+            await message.reply("Couldn't reach the War Thunder changelog right now.", mention_author=False)
+            return
+        newest = max(entries, key=lambda e: e["id"])
+        await message.reply(embed=self.wt_embed(newest), mention_author=False)
+
+    async def check_warthunder(self):
+        entries = await self.fetch_wt_entries()
+        if not entries:
             return
         current = {e["id"] for e in entries}
         if self.wt_seen is None:
@@ -384,16 +416,7 @@ class NWordBot(discord.Client):
         self.wt_seen = sorted(set(self.wt_seen) | current)[-200:]
         self.save_count()
         for entry in new[-WT_MAX_POSTS:]:
-            embed = discord.Embed(
-                title=entry["title"][:256],
-                url=entry["url"],
-                description=entry["description"][:1500] or None,
-                color=0x8B6B3E,
-            )
-            if entry["image"]:
-                embed.set_image(url=entry["image"])
-            if entry["date"]:
-                embed.set_footer(text=f"War Thunder | {entry['date']}")
+            embed = self.wt_embed(entry)
             for guild in self.guilds:
                 if guild.id in self.wt_off:
                     continue
@@ -980,6 +1003,9 @@ class NWordBot(discord.Client):
                 await message.reply(random.choice(COMEBACKS), mention_author=False)
             except discord.HTTPException:
                 pass
+            return
+        if re.match(r"!wtlatest\s*$", message.content.strip().lower()):
+            await self.wtlatest_command(message)
             return
         wt_cmd = re.match(r"!wtupdates(?:\s+(on|off))?\s*$", message.content.strip().lower())
         if wt_cmd:

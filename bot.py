@@ -12,6 +12,9 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 
+MILESTONE_EVERY = 10
+MILESTONE_IMAGE = Path(__file__).parent / "assets" / "milestone.jpg"
+MILESTONE_TEXT = "TO MANY N WORDS GUYS!!!"
 HISTORY_SHOWN = 10
 HISTORY_KEPT = 1000
 
@@ -58,7 +61,11 @@ class NWordBot(discord.Client):
             self.save_count()
             try:
                 await message.channel.send(f"N-word count: {self.count}")
-            except discord.HTTPException:
+                if self.count % MILESTONE_EVERY == 0:
+                    await message.channel.send(
+                        MILESTONE_TEXT, file=discord.File(MILESTONE_IMAGE)
+                    )
+            except (discord.HTTPException, OSError):
                 pass
 
 

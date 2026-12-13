@@ -19,6 +19,36 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 ERRORS_DIR = Path(os.getenv("ERRORS_DIR", "errors"))
 
 
+def parse_wt_changelog(html: str) -> list[dict]:
+    """Return War Thunder changelog entries (newest first) from the changelog page."""
+    import html as htmllib
+
+    def text(fragment: str) -> str:
+        return htmllib.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", fragment))).strip()
+
+    entries = []
+    for block in re.split(r'<div class="showcase__item', html)[1:]:
+        link = re.search(r'href="(/en/game/changelog/current/(\d+))"', block)
+        title = re.search(r'widget__title">(.*?)</div>', block, re.S)
+        if not link or not title:
+            continue
+        desc = re.search(r'widget__comment">(.*?)</div>', block, re.S)
+        img = re.search(r'data-src="([^"]+)"', block)
+        date = re.search(r'widget-meta__item[^>]*>\s*([^<]+?)\s*</li>', block)
+        image = img.group(1) if img else None
+        if image and image.startswith("//"):
+            image = "https:" + image
+        entries.append({
+            "id": int(link.group(2)),
+            "url": "https://warthunder.com" + link.group(1),
+            "title": text(title.group(1)),
+            "description": text(desc.group(1)) if desc else "",
+            "image": image,
+            "date": date.group(1).strip() if date else "",
+        })
+    return entries
+
+
 def log_error(kind: str, details: str) -> None:
     """Print the error and save it to ERRORS_DIR/<timestamp>-<kind>.txt."""
     print(f"{kind}: {details}", flush=True)
@@ -28,6 +58,10 @@ def log_error(kind: str, details: str) -> None:
         (ERRORS_DIR / f"{stamp}-{time.time_ns() % 1000000:06d}-{kind}.txt").write_text(details[:20000])
     except OSError:
         pass
+WT_CHANGELOG_URL = "https://warthunder.com/en/game/changelog/"
+WT_CHECK_INTERVAL = 15 * 60  # seconds between War Thunder update checks
+WT_MAX_POSTS = 3  # most updates posted in one check
+WT_CHANNEL_ID = os.getenv("WT_CHANNEL_ID")  # optional: force one channel instead of finding "bots"
 # Set COUNT_FILE to a path on a mounted volume to keep the count across deploys.
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
@@ -226,6 +260,7 @@ class NWordBot(discord.Client):
         self.custom = self.load_custom()
         self.status_revert_task = None
         self.extra_gifs = self.load_extra_gifs()
+        self.wt_seen = self.load_wt_seen()  # changelog ids already handled; None until first check
         self.voice_since = {}  # voice channel id -> when it became occupied
         self.voice_announced = set()  # channel ids already posted for this stretch
         self.voice_3h_done = {}  # channel id -> last 3 hour multiple already flipped for
@@ -249,6 +284,12 @@ class NWordBot(discord.Client):
         except Exception:
             return {}
 
+    def load_wt_seen(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("wt_seen")
+        except Exception:
+            return None
+
     def load_extra_gifs(self):
         try:
             return json.loads(COUNT_FILE.read_text()).get("gifs", [])
@@ -262,12 +303,81 @@ class NWordBot(discord.Client):
         COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
         COUNT_FILE.write_text(json.dumps(
                 {"count": self.count, "history": self.history, "smoov": self.smoov,
-                 "custom": self.custom, "gifs": self.extra_gifs}
+                 "custom": self.custom, "gifs": self.extra_gifs,
+                 "wt_seen": self.wt_seen}
             ))
 
     async def setup_hook(self):
         self.loop.create_task(self.voice_marathon_loop())
         self.loop.create_task(self.status_rotate_loop())
+        self.loop.create_task(self.warthunder_loop())
+
+    async def warthunder_loop(self):
+        await self.wait_until_ready()
+        while not self.is_closed():
+            try:
+                await self.check_warthunder()
+            except Exception as e:
+                log_error("warthunder-check", repr(e))
+            await asyncio.sleep(WT_CHECK_INTERVAL)
+
+    def bots_channel(self, guild: discord.Guild):
+        """The channel to post in: WT_CHANNEL_ID if set, else the guild's channel named for bots."""
+        if WT_CHANNEL_ID and WT_CHANNEL_ID.isdigit():
+            ch = guild.get_channel(int(WT_CHANNEL_ID))
+            return ch if isinstance(ch, discord.TextChannel) else None
+        candidates = [
+            c for c in guild.text_channels
+            if "bot" in c.name.lower() and c.permissions_for(guild.me).send_messages
+        ]
+        # Prefer the plainest name ("bots", "bot-commands") over e.g. "bot-logs".
+        candidates.sort(key=lambda c: (c.name.lower() not in ("bots", "bot", "bot-commands", "bot-spam"), c.position))
+        return candidates[0] if candidates else None
+
+    async def check_warthunder(self):
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                WT_CHANGELOG_URL,
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                if resp.status != 200:
+                    log_error("warthunder-fetch", f"HTTP {resp.status}")
+                    return
+                entries = parse_wt_changelog(await resp.text())
+        if not entries:
+            log_error("warthunder-parse", "no changelog entries found; page layout may have changed")
+            return
+        current = {e["id"] for e in entries}
+        if self.wt_seen is None:
+            # First run: remember what exists now instead of posting the backlog.
+            self.wt_seen = sorted(current)
+            self.save_count()
+            return
+        new = sorted((e for e in entries if e["id"] not in self.wt_seen), key=lambda e: e["id"])
+        if not new:
+            return
+        self.wt_seen = sorted(set(self.wt_seen) | current)[-200:]
+        self.save_count()
+        for entry in new[-WT_MAX_POSTS:]:
+            embed = discord.Embed(
+                title=entry["title"][:256],
+                url=entry["url"],
+                description=entry["description"][:1500] or None,
+                color=0x8B6B3E,
+            )
+            if entry["image"]:
+                embed.set_image(url=entry["image"])
+            if entry["date"]:
+                embed.set_footer(text=f"War Thunder | {entry['date']}")
+            for guild in self.guilds:
+                ch = self.bots_channel(guild)
+                if ch is None:
+                    continue
+                try:
+                    await ch.send(embed=embed)
+                except discord.HTTPException as e:
+                    log_error("warthunder-post", f"{guild.name}: {e!r}")
 
     async def voice_marathon_loop(self):
         await self.wait_until_ready()

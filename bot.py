@@ -18,6 +18,8 @@ SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023
 MILESTONE_EVERY = 10
 MILESTONE_IMAGE = Path(__file__).parent / "assets" / "milestone.jpg"
 MILESTONE_TEXT = "TO MANY N WORDS GUYS!!!"
+CLEAR_DEFAULT = 100  # recent messages scanned for bot messages
+CLEAR_MAX = 1000
 HISTORY_SHOWN = 10
 HISTORY_KEPT = 1000
 
@@ -44,8 +46,29 @@ class NWordBot(discord.Client):
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)
 
+    async def clear_own_messages(self, message: discord.Message):
+        perms = message.channel.permissions_for(message.author)
+        if not perms.manage_messages:
+            await message.channel.send("You need Manage Messages to use !clear.")
+            return
+        parts = message.content.split()
+        try:
+            limit = max(1, min(int(parts[1]), CLEAR_MAX)) if len(parts) > 1 else CLEAR_DEFAULT
+        except ValueError:
+            limit = CLEAR_DEFAULT
+        try:
+            deleted = await message.channel.purge(
+                limit=limit, check=lambda m: m.author == self.user
+            )
+            await message.channel.send(f"Cleared {len(deleted)} bot message(s).", delete_after=5)
+        except discord.HTTPException:
+            await message.channel.send("Couldn't clear messages here.")
+
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
+            return
+        if message.content.strip().lower().startswith("!clear"):
+            await self.clear_own_messages(message)
             return
         if message.content.strip().lower() == "!nword":
             recent = self.history[-HISTORY_SHOWN:]

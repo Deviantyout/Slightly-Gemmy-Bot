@@ -119,6 +119,8 @@ COMEBACKS = [
 
 STATUS_TEXT = "Dealing with Deviant's rambling"
 
+STATUS_REVERT_SECONDS = 5 * 60  # idle time before the default status returns
+
 intents = discord.Intents.default()
 intents.message_content = True
 
@@ -131,7 +133,8 @@ class NWordBot(discord.Client):
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
-        self.status_text = None
+        self.status_text = STATUS_TEXT
+        self.status_revert_task = None
         self.extra_gifs = self.load_extra_gifs()
         self.voice_since = {}  # voice channel id -> when it became occupied
         self.voice_announced = set()  # channel ids already posted for this stretch
@@ -312,8 +315,7 @@ class NWordBot(discord.Client):
             return False
         return True
 
-    async def update_status(self, name: str):
-        text = f"Dealing with {name}'s goyslop"
+    async def set_status(self, text: str):
         if text == self.status_text:
             return
         self.status_text = text
@@ -321,6 +323,17 @@ class NWordBot(discord.Client):
             await self.change_presence(activity=discord.Game(name=text))
         except Exception as e:
             print(f"status update failed: {e!r}", flush=True)
+
+    async def update_status(self, name: str):
+        # Every message to the bot restarts the 5 minute revert timer.
+        if self.status_revert_task:
+            self.status_revert_task.cancel()
+        self.status_revert_task = asyncio.create_task(self.revert_status_later())
+        await self.set_status(f"Dealing with {name}'s goyslop")
+
+    async def revert_status_later(self):
+        await asyncio.sleep(STATUS_REVERT_SECONDS)
+        await self.set_status(STATUS_TEXT)
 
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:

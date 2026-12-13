@@ -481,7 +481,21 @@ class NWordBot(discord.Client):
             return
         client = None
         try:
+            perms = vc.permissions_for(guild.me)
+            if not (perms.connect and perms.speak):
+                notice = self.bots_channel(guild)
+                if notice is not None:
+                    await notice.send(f"I can't speak in {vc.name}: give me the Connect and Speak permissions there.")
+                log_error("voice-song", f"missing Connect/Speak in {vc.name}")
+                return
             client = await vc.connect(timeout=30)
+            dave = getattr(client, "dave_protocol_version", None)
+            print(f"voice: discord.py {discord.__version__} dave={dave} opus={discord.opus.is_loaded()}", flush=True)
+            if isinstance(vc, discord.StageChannel):
+                try:
+                    await guild.me.edit(suppress=False)
+                except discord.HTTPException as e:
+                    log_error("voice-song", f"stage unsuppress failed: {e!r}")
             done = asyncio.Event()
             loop = asyncio.get_running_loop()
             ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
@@ -495,7 +509,11 @@ class NWordBot(discord.Client):
                 source = discord.FFmpegOpusAudio(
                     str(path), executable=ffmpeg, before_options="-nostdin", options=opts,
                 )
-                client.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
+                def _after(e):
+                    if e:
+                        print(f"voice-play error: {e!r}", flush=True)
+                    loop.call_soon_threadsafe(done.set)
+                client.play(source, after=_after)
                 await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)
         except Exception as e:
             log_error("voice-song", repr(e) + " " + traceback.format_exc())

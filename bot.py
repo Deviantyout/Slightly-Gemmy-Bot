@@ -33,6 +33,7 @@ class NWordBot(discord.Client):
         super().__init__(intents=intents)
         self.count, self.history = self.load_state()
         self.smoov = self.load_smoov()
+        self.custom = self.load_custom()
 
     def load_state(self):
         try:
@@ -47,10 +48,17 @@ class NWordBot(discord.Client):
         except Exception:
             return 0
 
+    def load_custom(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("custom", {})
+        except Exception:
+            return {}
+
     def save_count(self):
         COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
         COUNT_FILE.write_text(json.dumps(
-                {"count": self.count, "history": self.history, "smoov": self.smoov}
+                {"count": self.count, "history": self.history, "smoov": self.smoov,
+                 "custom": self.custom}
             ))
 
     async def on_ready(self):
@@ -74,12 +82,68 @@ class NWordBot(discord.Client):
         except discord.HTTPException:
             await message.channel.send("Couldn't clear messages here.")
 
+    async def handle_word_command(self, message: discord.Message) -> bool:
+        parts = message.content.strip().split()
+        if not parts:
+            return False
+        cmd = parts[0].lower()
+        arg = " ".join(parts[1:]).lower()
+        if cmd == "!words":
+            lines = [f"nword: {self.count}", f"smoov: {self.smoov}"]
+            lines += [f"{w}: {c}" for w, c in sorted(self.custom.items())]
+            await message.channel.send("Counted words:\n" + "\n".join(lines))
+        elif cmd == "!count":
+            if arg in ("nword", "n word"):
+                n = self.count
+            elif arg == "smoov":
+                n = self.smoov
+            elif arg in self.custom:
+                n = self.custom[arg]
+            else:
+                await message.channel.send("That word isn't being counted. See !words.")
+                return True
+            await message.channel.send(f"{arg}: {n}")
+        elif cmd in ("!addword", "!removeword"):
+            if not message.channel.permissions_for(message.author).manage_guild:
+                await message.channel.send(f"You need Manage Server to use {cmd}.")
+                return True
+            if not arg or len(arg) > 32:
+                await message.channel.send(f"Usage: {cmd} <word>")
+                return True
+            if cmd == "!addword":
+                if arg in self.custom or arg in ("smoov", "nword"):
+                    await message.channel.send("Already counted.")
+                    return True
+                self.custom[arg] = 0
+                await message.channel.send(f"Now counting \"{arg}\".")
+            else:
+                if arg not in self.custom:
+                    await message.channel.send("That word isn't in the added list.")
+                    return True
+                del self.custom[arg]
+                await message.channel.send(f"Stopped counting \"{arg}\".")
+            self.save_count()
+        else:
+            return False
+        return True
+
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)
             return
+        if await self.handle_word_command(message):
+            return
+        text_lower = message.content.lower()
+        changed = False
+        for w in self.custom:
+            n = len(re.findall(rf"\b{re.escape(w)}s?\b", text_lower))
+            if n:
+                self.custom[w] += n
+                changed = True
+        if changed:
+            self.save_count()
         if message.content.strip().lower() == "!smoov":
             await message.channel.send(f"Smoov count: {self.smoov}")
             return

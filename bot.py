@@ -1,3 +1,4 @@
+import traceback
 import asyncio
 import io
 import json
@@ -83,6 +84,7 @@ COMMANDS_TEXT = (
     "`!nword` - n-word count and recent history\n"
     "`!smoov` - smoov count\n"
     "`!addword <word>` / `!removeword <word>` - start or stop counting a word (Manage Server)\n"
+    "`!force5h` - (admin) force the 5 hour voice event in your voice channel\n"
     "`!gifs` - how many gifs are in the voice marathon rotation\n"
     "`!addgif <url>` / `!removegif <url>` - add or remove a rotation gif (Manage Server)\n"
     "`!gif` - turn an attached video (or the video in the message you reply to) into a gif\n"
@@ -496,7 +498,7 @@ class NWordBot(discord.Client):
                 client.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
                 await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)
         except Exception as e:
-            log_error("voice-song", repr(e))
+            log_error("voice-song", repr(e) + " " + traceback.format_exc())
         finally:
             if client is not None:
                 try:
@@ -1077,6 +1079,18 @@ class NWordBot(discord.Client):
             return
         if re.match(r"!locate\s+bridge\s*$", message.content.strip().lower()):
             await message.channel.send(LOCATE_BRIDGE_VIDEO)
+            return
+        if re.match(r"!(force5h|force5|5h)\s*$", message.content.strip().lower()):
+            perms = message.author.guild_permissions if message.guild else None
+            if perms is None or not (perms.administrator or perms.manage_guild):
+                await message.channel.send("Admins only.")
+                return
+            vs = getattr(message.author, "voice", None)
+            if vs is None or vs.channel is None:
+                await message.channel.send("Join a voice channel first.")
+                return
+            await self.send_marathon(vs.channel, 5)
+            asyncio.create_task(self.play_marathon_song(vs.channel))
             return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)

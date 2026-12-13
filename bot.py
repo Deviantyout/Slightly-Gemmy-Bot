@@ -28,7 +28,8 @@ DOOMER = re.compile(
     r"|\bover for (me|us|them|him|her)\b",
     re.IGNORECASE,
 )
-DOOMER_VIDEO = "https://media.discordapp.net/attachments/514995805590126622/1581575713905971271/OziUwU___-_why_can_t_you_see_that_it_s_over_for_me_P9DdzW.mov?ex=6b1f9caa&is=6b1e4b2a&hm=c1e4599814922136a9b2b8107902eaeebce2bd5906e023ac9c7b12809b08f256&"
+DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
+DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
 GIGA_REPLIES = [
     ">random giga",
     ">so not giga",
@@ -63,6 +64,7 @@ class NWordBot(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
         self.count, self.history = self.load_state()
+        self.last_doomer = {}  # channel id -> time of last video
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
 
@@ -169,7 +171,15 @@ class NWordBot(discord.Client):
         if GIGA_ASK.search(message.content):
             await message.channel.send(random.choice(GIGA_REPLIES))
         if DOOMER.search(message.content):
-            await message.channel.send(f"smoov off twin\n{DOOMER_VIDEO}")
+            now = time.time()
+            if now - self.last_doomer.get(message.channel.id, 0) >= DOOMER_COOLDOWN:
+                self.last_doomer[message.channel.id] = now
+                try:
+                    await message.channel.send(
+                        "smoov off twin", file=discord.File(DOOMER_VIDEO)
+                    )
+                except (discord.HTTPException, OSError):
+                    pass
         text_lower = message.content.lower()
         changed = False
         for w in self.custom:

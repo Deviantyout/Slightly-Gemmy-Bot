@@ -21,6 +21,14 @@ GIGA_ASK = re.compile(
     r"|\bgiga\s+or\s+(not|nah|no)\b",
     re.IGNORECASE,
 )
+DOOMER = re.compile(
+    r"\b(is it|its|it's|it is|am i|are we|we're|we are)\s+(so\s+)?over\b"
+    r"|\bit'?s\s+(so\s+)?(joever|over for)\b"
+    r"|\b(joever|doomer|doomed|doomposting|cooked|no hope|hopeless|give up)\b"
+    r"|\bover for (me|us|them|him|her)\b",
+    re.IGNORECASE,
+)
+DOOMER_VIDEO = "https://media.discordapp.net/attachments/514995805590126622/1581575713905971271/OziUwU___-_why_can_t_you_see_that_it_s_over_for_me_P9DdzW.mov?ex=6b1f9caa&is=6b1e4b2a&hm=c1e4599814922136a9b2b8107902eaeebce2bd5906e023ac9c7b12809b08f256&"
 GIGA_REPLIES = [
     ">random giga",
     ">so not giga",
@@ -160,6 +168,8 @@ class NWordBot(discord.Client):
             return
         if GIGA_ASK.search(message.content):
             await message.channel.send(random.choice(GIGA_REPLIES))
+        if DOOMER.search(message.content):
+            await message.channel.send(DOOMER_VIDEO)
         text_lower = message.content.lower()
         changed = False
         for w in self.custom:

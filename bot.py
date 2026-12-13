@@ -175,9 +175,9 @@ class NWordBot(discord.Client):
             return
         if await self.handle_word_command(message):
             return
-        has_attachment = bool(message.attachments)
+        has_trigger = bool(message.attachments) or "?" in message.content
         if (
-            has_attachment
+            has_trigger
             and GIGA_ASK.search(message.content)
             and self.should_respond(message.guild)
         ):

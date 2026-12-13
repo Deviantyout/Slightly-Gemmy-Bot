@@ -350,16 +350,26 @@ class NWordBot(discord.Client):
                     ),
                 }
 
+                cookies = os.getenv("INSTAGRAM_COOKIES")
+                if cookies and "instagram.com" in url:
+                    cookie_file = Path(tmp) / "cookies.txt"
+                    cookie_file.write_text(cookies.replace("\\n", "\n"))
+                    opts["cookiefile"] = str(cookie_file)
+
                 def run():
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         ydl.download([url])
 
                 try:
                     await asyncio.wait_for(asyncio.to_thread(run), timeout=180)
-                except Exception:
-                    await message.reply(
-                        "Couldn't download a video from that link.", mention_author=False
-                    )
+                except Exception as e:
+                    print(f"download failed for {url}: {e}", flush=True)
+                    text = "Couldn't download a video from that link."
+                    if "instagram.com" in url and not cookies and (
+                        "cookies" in str(e) or "login" in str(e).lower()
+                    ):
+                        text = "Instagram requires a login for that link and no cookies are configured (INSTAGRAM_COOKIES)."
+                    await message.reply(text, mention_author=False)
                     return
                 files = list(Path(tmp).glob("video.*"))
                 if not files:

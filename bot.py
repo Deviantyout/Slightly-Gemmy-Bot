@@ -210,6 +210,26 @@ CLEAR_MAX = 1000
 HISTORY_SHOWN = 10
 HISTORY_KEPT = 1000
 
+# Shown by !help. Update this list whenever a command is added, removed, or changed.
+HELP_TEXT = (
+    "`!help` - show this list\n"
+    "`!gif` - convert an attached video (or a replied-to message's video) to a gif\n"
+    "`!x <link>` / `!twitter <link>` - download a video from an X/Twitter post\n"
+    "`!ig <link>` / `!insta <link>` / `!instagram <link>` - download a video from an Instagram reel or post\n"
+    "`!wtlatest` - post the newest War Thunder update\n"
+    "`!wtupdates [on|off]` - show or change War Thunder update posts for this server (Manage Server to change)\n"
+    "`!clear [number]` - delete the bot's own recent messages (Manage Messages required; default 100 scanned, max 1000)\n"
+    "`!errors [number|clear]` - list saved errors, read one, or clear all (Manage Server required)\n"
+    "`!words` - list all counted words\n"
+    "`!count <word>` - show the count for a word\n"
+    "`!addword <word>` / `!removeword <word>` - start or stop counting a word (Manage Server)\n"
+    "`!gifs` - show how many gifs are in the rotation\n"
+    "`!addgif <url>` / `!removegif <url>` - add or remove a gif in the rotation (Manage Server)\n"
+    "`!nword` - show the N-word count and recent counts\n"
+    "`!smoov` - show the smoov count\n"
+    "`!grok <question>` - ask Grok (or mention the bot with a question)"
+)
+
 # Insults aimed at the bot: it must be mentioned (or replied to) AND the message
 # must contain one of these words.
 INSULTS = re.compile(
@@ -1003,6 +1023,11 @@ class NWordBot(discord.Client):
                 await message.reply(random.choice(COMEBACKS), mention_author=False)
             except discord.HTTPException:
                 pass
+            return
+        if re.match(r"!help\s*$", message.content.strip().lower()):
+            await message.channel.send(
+                embed=discord.Embed(title="Commands", description=HELP_TEXT)
+            )
             return
         if re.match(r"!wtlatest\s*$", message.content.strip().lower()):
             await self.wtlatest_command(message)

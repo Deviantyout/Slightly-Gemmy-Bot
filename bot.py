@@ -128,6 +128,7 @@ IDLE_STATUSES = [
     "I fart in ur general direction",
 ]
 
+STATUS_ROTATE_SECONDS = 10 * 60  # how often idle statuses swap
 STATUS_REVERT_SECONDS = 5 * 60  # idle time before the default status returns
 
 intents = discord.Intents.default()
@@ -186,6 +187,7 @@ class NWordBot(discord.Client):
 
     async def setup_hook(self):
         self.loop.create_task(self.voice_marathon_loop())
+        self.loop.create_task(self.status_rotate_loop())
 
     async def voice_marathon_loop(self):
         await self.wait_until_ready()
@@ -324,6 +326,19 @@ class NWordBot(discord.Client):
             return False
         return True
 
+    def pick_idle_status(self) -> str:
+        options = [t for t in IDLE_STATUSES if t != self.status_text]
+        return random.choice(options or IDLE_STATUSES)
+
+    async def status_rotate_loop(self):
+        await self.wait_until_ready()
+        while not self.is_closed():
+            await asyncio.sleep(STATUS_ROTATE_SECONDS)
+            # Leave a "Dealing with <name>" status alone until it reverts.
+            task = self.status_revert_task
+            if task is None or task.done():
+                await self.set_status(self.pick_idle_status())
+
     async def set_status(self, text: str):
         if text == self.status_text:
             return
@@ -342,7 +357,7 @@ class NWordBot(discord.Client):
 
     async def revert_status_later(self):
         await asyncio.sleep(STATUS_REVERT_SECONDS)
-        await self.set_status(random.choice(IDLE_STATUSES))
+        await self.set_status(self.pick_idle_status())
 
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:

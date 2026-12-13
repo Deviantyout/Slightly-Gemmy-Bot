@@ -12,6 +12,9 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 
+SPAM_THRESHOLD = 2  # more than this many in one message triggers the gif
+SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
+
 MILESTONE_EVERY = 10
 MILESTONE_IMAGE = Path(__file__).parent / "assets" / "milestone.jpg"
 MILESTONE_TEXT = "TO MANY N WORDS GUYS!!!"
@@ -54,7 +57,13 @@ class NWordBot(discord.Client):
                 )
             await message.channel.send(text)
             return
-        if WORDS.search(message.content):
+        hits = len(WORDS.findall(message.content))
+        if hits > SPAM_THRESHOLD:
+            try:
+                await message.channel.send(SPAM_GIF)
+            except discord.HTTPException:
+                pass
+        if hits:
             self.count += 1
             self.history.append({"count": self.count, "ts": int(time.time())})
             self.history = self.history[-HISTORY_KEPT:]

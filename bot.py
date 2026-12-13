@@ -11,6 +11,7 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 # Set COUNT_FILE to a path on a mounted volume to keep the count across deploys.
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
+SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
 
 SPAM_THRESHOLD = 2  # more than this many in one message triggers the gif
 SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
@@ -31,6 +32,7 @@ class NWordBot(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
         self.count, self.history = self.load_state()
+        self.smoov = self.load_smoov()
 
     def load_state(self):
         try:
@@ -39,9 +41,17 @@ class NWordBot(discord.Client):
         except Exception:
             return 0, []
 
+    def load_smoov(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("smoov", 0)
+        except Exception:
+            return 0
+
     def save_count(self):
         COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        COUNT_FILE.write_text(json.dumps({"count": self.count, "history": self.history}))
+        COUNT_FILE.write_text(json.dumps(
+                {"count": self.count, "history": self.history, "smoov": self.smoov}
+            ))
 
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)
@@ -70,6 +80,13 @@ class NWordBot(discord.Client):
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)
             return
+        if message.content.strip().lower() == "!smoov":
+            await message.channel.send(f"Smoov count: {self.smoov}")
+            return
+        smoov_hits = len(SMOOV.findall(message.content))
+        if smoov_hits:
+            self.smoov += smoov_hits
+            self.save_count()
         if message.content.strip().lower() == "!nword":
             recent = self.history[-HISTORY_SHOWN:]
             if not recent:

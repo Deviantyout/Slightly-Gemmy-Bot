@@ -511,19 +511,26 @@ class NWordBot(discord.Client):
                 mention_author=False,
             )
 
+    def take_ai_use(self, user_id: int, now: float) -> bool:
+        """Count one AI use against the hourly limit; False if the user is locked out."""
+        if user_id == AI_EXEMPT_USER_ID:
+            return True
+        uses = [t for t in self.ai_uses.get(user_id, []) if now - t < 3600]
+        if len(uses) >= AI_HOURLY_LIMIT:
+            self.ai_uses[user_id] = uses
+            return False
+        uses.append(now)
+        self.ai_uses[user_id] = uses
+        return True
+
     async def ask_ai(self, message: discord.Message) -> bool:
         key = os.getenv("XAI_API_KEY")
         if not key:
             return False
         now = time.time()
-        if message.author.id != AI_EXEMPT_USER_ID:
-            uses = [t for t in self.ai_uses.get(message.author.id, []) if now - t < 3600]
-            if len(uses) >= AI_HOURLY_LIMIT:
-                self.ai_uses[message.author.id] = uses
-                await message.reply(AI_LIMIT_TEXT, mention_author=False)
-                return True
-            uses.append(now)
-            self.ai_uses[message.author.id] = uses
+        if not self.take_ai_use(message.author.id, now):
+            await message.reply(AI_LIMIT_TEXT, mention_author=False)
+            return True
         if now - self.last_ai.get(message.author.id, 0) < AI_COOLDOWN:
             await message.reply("Slow down a sec.", mention_author=False)
             return True
@@ -605,6 +612,9 @@ class NWordBot(discord.Client):
     async def auto_translate(self, message: discord.Message, text: str):
         key = os.getenv("XAI_API_KEY")
         if not key:
+            return
+        # Auto translations share the hourly Grok limit; once locked out, stay silent.
+        if not self.take_ai_use(message.author.id, time.time()):
             return
         payload = {
             "messages": [

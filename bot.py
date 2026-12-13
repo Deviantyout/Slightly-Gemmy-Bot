@@ -177,6 +177,21 @@ COMEBACKS = [
     "Error 404: care not found.",
 ]
 
+JOIN_MESSAGE = (
+    "**Grok**\n"
+    "Talk to Grok with `!grok <question>`, `grok <question>`, `hey grok <question>`, or @mention me. "
+    "Reply to a message while asking and Grok sees it as context. "
+    "Ask for a picture (\"draw a cat\", \"generate an image of...\") and Grok makes an image. "
+    f"Limit: {AI_HOURLY_LIMIT} requests per hour per person, with a {AI_COOLDOWN}s wait between questions "
+    f"and {IMAGE_COOLDOWN}s between images.\n\n"
+    "**Video converting**\n"
+    "`!gif` - attach a video (or reply to a message with one) and I turn it into a gif "
+    f"(50 MB max, first {GIF_MAX_SECONDS}s).\n"
+    "`!x <link>` or `!twitter <link>` - download the video from an X post.\n"
+    "`!ig <link>` (also `!insta`, `!instagram`) - download an Instagram reel or post video.\n"
+    f"Link downloads max out at {X_MAX_SECONDS // 60} minutes of video and the server's upload limit."
+)
+
 STATUS_TEXT = "Dealing with Deviant's rambling"
 # Idle statuses: one is picked at random at startup and whenever the status reverts.
 IDLE_STATUSES = [
@@ -296,6 +311,17 @@ class NWordBot(discord.Client):
                 del self.voice_since[cid]
                 self.voice_announced.discard(cid)
                 self.voice_3h_done.pop(cid, None)
+
+    async def on_guild_join(self, guild: discord.Guild):
+        me = guild.me
+        channels = [guild.system_channel] + list(guild.text_channels)
+        for ch in channels:
+            if ch and ch.permissions_for(me).send_messages:
+                try:
+                    await ch.send("Thanks for adding me. Here's what I can do:\n\n" + JOIN_MESSAGE)
+                except discord.HTTPException:
+                    continue
+                return
 
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)

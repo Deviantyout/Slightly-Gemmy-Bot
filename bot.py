@@ -44,12 +44,12 @@ class NWordBot(discord.Client):
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
             return
-        if message.content.strip().lower() == "!history":
+        if message.content.strip().lower() == "!nword":
             recent = self.history[-HISTORY_SHOWN:]
             if not recent:
-                text = "No previous counts yet."
+                text = f"N-word count: {self.count}\nNo previous counts yet."
             else:
-                text = "Previous counts:\n" + "\n".join(
+                text = f"N-word count: {self.count}\nPrevious counts:\n" + "\n".join(
                     f"#{h['count']} - <t:{h['ts']}:f>" for h in reversed(recent)
                 )
             await message.channel.send(text)
@@ -60,7 +60,6 @@ class NWordBot(discord.Client):
             self.history = self.history[-HISTORY_KEPT:]
             self.save_count()
             try:
-                await message.channel.send(f"N-word count: {self.count}")
                 if self.count % MILESTONE_EVERY == 0:
                     await message.channel.send(
                         MILESTONE_TEXT, file=discord.File(MILESTONE_IMAGE)

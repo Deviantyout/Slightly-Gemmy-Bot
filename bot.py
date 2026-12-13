@@ -221,7 +221,8 @@ VOICE_MARATHON_TEXT = "{hours} Hours wasted doing nothing award"
 VOICE_REPEAT_SECONDS = 3 * 60 * 60  # every 3 hours, on a coin flip
 VOICE_MARATHON_SECONDS = 5 * 60 * 60
 MARATHON_SONG = Path(__file__).parent / "assets" / "chud_creep.mov"
-MARATHON_SONG_MAX = 10 * 60  # safety cutoff, seconds
+MARATHON_SONG_SECONDS = 60  # only play this much of the song
+MARATHON_SONG_MAX = 3 * 60  # safety cutoff, seconds
 VOICE_CHECK_INTERVAL = 30  # seconds
 SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
 
@@ -482,7 +483,7 @@ class NWordBot(discord.Client):
             loop = asyncio.get_running_loop()
             source = discord.FFmpegOpusAudio(
                 str(MARATHON_SONG), executable=imageio_ffmpeg.get_ffmpeg_exe(),
-                before_options="-nostdin", options="-vn",
+                before_options="-nostdin", options=f"-vn -t {MARATHON_SONG_SECONDS}",
             )
             client.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
             await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)

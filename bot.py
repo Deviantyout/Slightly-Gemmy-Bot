@@ -175,11 +175,9 @@ class NWordBot(discord.Client):
             return
         if await self.handle_word_command(message):
             return
-        has_image = any(
-            (a.content_type or "").startswith("image/") for a in message.attachments
-        )
+        has_attachment = bool(message.attachments)
         if (
-            has_image
+            has_attachment
             and GIGA_ASK.search(message.content)
             and self.should_respond(message.guild)
         ):

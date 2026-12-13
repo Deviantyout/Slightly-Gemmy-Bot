@@ -487,6 +487,38 @@ class NWordBot(discord.Client):
         )
         return True
 
+    async def show_errors(self, message: discord.Message):
+        if not message.channel.permissions_for(message.author).manage_guild:
+            await message.channel.send("You need Manage Server to use !errors.")
+            return
+        files = sorted(ERRORS_DIR.glob("*.txt"), reverse=True) if ERRORS_DIR.is_dir() else []
+        arg = message.content.split(maxsplit=1)[1].strip() if " " in message.content.strip() else ""
+        if arg.lower() == "clear":
+            for f in files:
+                f.unlink(missing_ok=True)
+            await message.channel.send(f"Deleted {len(files)} error file(s).")
+            return
+        if not files:
+            await message.channel.send("No errors saved.")
+            return
+        if arg.isdigit() and 1 <= int(arg) <= len(files):
+            f = files[int(arg) - 1]
+            body = f.read_text(errors="replace")
+            if len(body) > 1800:
+                body = body[:1800] + "\n... (truncated)"
+            safe = body.replace("```", "'''")
+            await message.channel.send(
+                f"**{f.name}**\n```\n{safe}\n```",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return
+        lines = [f"{i}. {f.name}" for i, f in enumerate(files[:15], 1)]
+        more = f"\n...and {len(files) - 15} older" if len(files) > 15 else ""
+        await message.channel.send(
+            "Saved errors (newest first). Use !errors <number> to read one, "
+            "!errors clear to delete all:\n" + "\n".join(lines) + more
+        )
+
     async def clear_own_messages(self, message: discord.Message):
         perms = message.channel.permissions_for(message.author)
         if not perms.manage_messages:
@@ -650,6 +682,9 @@ class NWordBot(discord.Client):
             await self.download_video(
                 message, INSTAGRAM_URL, "Usage: !ig <link to an Instagram reel or post>"
             )
+            return
+        if re.match(r"!errors\b", message.content.strip().lower()):
+            await self.show_errors(message)
             return
         if message.content.strip().lower().startswith("!gif"):
             await self.make_gif(message)

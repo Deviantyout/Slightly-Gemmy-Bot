@@ -117,13 +117,15 @@ COMEBACKS = [
     "Error 404: care not found.",
 ]
 
+STATUS_TEXT = "Dealing with Deviant's rambling"
+
 intents = discord.Intents.default()
 intents.message_content = True
 
 
 class NWordBot(discord.Client):
     def __init__(self):
-        super().__init__(intents=intents)
+        super().__init__(intents=intents, activity=discord.Game(name=STATUS_TEXT))
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)

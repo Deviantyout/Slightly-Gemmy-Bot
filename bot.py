@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import discord
+import yt_dlp
 import imageio_ffmpeg
 
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -38,6 +39,12 @@ GIF_MAX_INPUT = 50 * 1024 * 1024  # bytes
 GIF_MAX_SECONDS = 10
 GIF_WIDTH = 400
 GIF_FPS = 12
+
+X_URL = re.compile(
+    r"https?:\/\/(?:www\.|mobile\.)?(?:x|twitter|fxtwitter|vxtwitter)\.com\/\S+\/status\/\d+\S*",
+    re.IGNORECASE,
+)
+X_MAX_SECONDS = 600
 
 INSULT = re.compile(
     r"\b(stupid|dumb|idiot|retard(ed)?|trash|garbage|useless|shut up|stfu|suck|sucks|"
@@ -308,6 +315,68 @@ class NWordBot(discord.Client):
                 except discord.HTTPException:
                     await message.reply("Couldn't upload the gif.", mention_author=False)
 
+    async def download_x_video(self, message: discord.Message):
+        match = X_URL.search(message.content)
+        if not match and message.reference:
+            try:
+                ref = await message.channel.fetch_message(message.reference.message_id)
+                match = X_URL.search(ref.content)
+            except discord.HTTPException:
+                pass
+        if not match:
+            await message.reply(
+                "Usage: !x <link to an X post with a video>", mention_author=False
+            )
+            return
+        url = match.group(0)
+        limit = message.guild.filesize_limit
+        async with message.channel.typing():
+            with tempfile.TemporaryDirectory() as tmp:
+                opts = {
+                    "outtmpl": str(Path(tmp) / "video.%(ext)s"),
+                    "format": f"best[ext=mp4][filesize<{limit}]/best[ext=mp4]/best",
+                    "merge_output_format": "mp4",
+                    "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
+                    "noplaylist": True,
+                    "quiet": True,
+                    "no_warnings": True,
+                    "socket_timeout": 30,
+                    "match_filter": yt_dlp.utils.match_filter_func(
+                        f"duration<={X_MAX_SECONDS}"
+                    ),
+                }
+
+                def run():
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        ydl.download([url])
+
+                try:
+                    await asyncio.wait_for(asyncio.to_thread(run), timeout=180)
+                except Exception:
+                    await message.reply(
+                        "Couldn't download a video from that link.", mention_author=False
+                    )
+                    return
+                files = list(Path(tmp).glob("video.*"))
+                if not files:
+                    await message.reply(
+                        "That post has no video I can download.", mention_author=False
+                    )
+                    return
+                video = files[0]
+                if video.stat().st_size > limit:
+                    await message.reply(
+                        "That video is too large to upload here.", mention_author=False
+                    )
+                    return
+                try:
+                    await message.reply(
+                        file=discord.File(video, filename="video.mp4"),
+                        mention_author=False,
+                    )
+                except discord.HTTPException:
+                    await message.reply("Couldn't upload the video.", mention_author=False)
+
     async def clear_own_messages(self, message: discord.Message):
         perms = message.channel.permissions_for(message.author)
         if not perms.manage_messages:
@@ -461,6 +530,9 @@ class NWordBot(discord.Client):
             return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)
+            return
+        if re.match(r"!(x|twitter)\b", message.content.strip().lower()):
+            await self.download_x_video(message)
             return
         if message.content.strip().lower().startswith("!gif"):
             await self.make_gif(message)

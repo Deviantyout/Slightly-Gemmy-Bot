@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import tempfile
 import os
@@ -45,6 +46,15 @@ AI_SYSTEM = (
     "Be clear, direct, and concise for Discord."
 )
 AI_COOLDOWN = 5  # seconds between AI requests per user
+AI_IMAGE_MODEL = os.getenv("AI_IMAGE_MODEL", "grok-imagine-image-2.0")
+IMAGE_COOLDOWN = 20  # seconds between image requests per user (each costs money)
+IMAGE_REQUEST = re.compile(
+    r"\b(?:(?:generate|make|create|draw|paint|render|show|give|send|produce|design)"
+    r"(?:\s+me)?\s+(?:an?\s+|the\s+|some\s+)?(?:\w+\s+){0,3}?"
+    r"(?:image|picture|pic|photo|drawing|illustration|artwork|painting|meme|wallpaper|logo|portrait|sketch)s?"
+    r"|imagine\b|draw\b)",
+    re.IGNORECASE,
+)
 
 GIGA_ASK = re.compile(
     r"\bgiga\b[^\n]*\?"  # "giga" anywhere before a question mark
@@ -189,6 +199,7 @@ class NWordBot(discord.Client):
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
         self.last_ai = {}  # user id -> time of last AI request
+        self.last_image = {}  # user id -> time of last image request
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
@@ -421,6 +432,52 @@ class NWordBot(discord.Client):
                 except discord.HTTPException:
                     await message.reply("Couldn't upload the video.", mention_author=False)
 
+    async def generate_image(self, message: discord.Message, prompt: str) -> None:
+        key = os.getenv("XAI_API_KEY")
+        now = time.time()
+        if now - self.last_image.get(message.author.id, 0) < IMAGE_COOLDOWN:
+            await message.reply("Give me a few seconds between images.", mention_author=False)
+            return
+        self.last_image[message.author.id] = now
+        status = None
+        try:
+            async with message.channel.typing():
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(
+                        f"{AI_BASE_URL.rstrip('/')}/images/generations",
+                        json={"model": AI_IMAGE_MODEL, "prompt": prompt[:1000], "n": 1},
+                        headers={"Authorization": f"Bearer {key}"},
+                        timeout=aiohttp.ClientTimeout(total=120),
+                    ) as resp:
+                        status = resp.status
+                        data = await resp.json()
+                    if status != 200:
+                        log_error("ai-image", f"HTTP {status}\n{data}")
+                        raise RuntimeError(f"HTTP {status}")
+                    item = data["data"][0]
+                    if item.get("b64_json"):
+                        import base64
+                        raw = base64.b64decode(item["b64_json"])
+                    else:
+                        async with session.get(
+                            item["url"], timeout=aiohttp.ClientTimeout(total=60)
+                        ) as img:
+                            img.raise_for_status()
+                            raw = await img.read()
+            if len(raw) > message.guild.filesize_limit:
+                await message.reply(item.get("url", "Image too large to upload."), mention_author=False)
+                return
+            await message.reply(
+                file=discord.File(io.BytesIO(raw), filename="grok.png"),
+                mention_author=False,
+            )
+        except Exception as e:
+            log_error("ai-image-request", repr(e))
+            await message.reply(
+                f"Couldn't generate that image{f' (HTTP {status})' if status else ''}.",
+                mention_author=False,
+            )
+
     async def ask_ai(self, message: discord.Message) -> bool:
         key = os.getenv("XAI_API_KEY")
         if not key:
@@ -444,7 +501,10 @@ class NWordBot(discord.Client):
             except discord.HTTPException:
                 pass
         if not prompt and not context:
-            await message.reply("Ask me something after .", mention_author=False)
+            await message.reply("Ask me something after @grok.", mention_author=False)
+            return True
+        if IMAGE_REQUEST.search(prompt):
+            await self.generate_image(message, prompt)
             return True
         payload = {
             "model": AI_MODELS[0],

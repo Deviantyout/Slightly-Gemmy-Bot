@@ -19,14 +19,15 @@ COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
 GROK_MENTION = re.compile(r"(?<!\w)@grok\b", re.IGNORECASE)
+GROK_COMMAND = re.compile(r"^!grok\b", re.IGNORECASE)
 GROK_LINK = "https://grok.com"
 # Set XAI_API_KEY to let people talk to Grok through the bot ( <question>).
 # Any OpenAI-compatible provider works via AI_BASE_URL and AI_MODEL.
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.x.ai/v1")
-AI_MODEL = os.getenv("AI_MODEL", "grok-3")
+AI_MODEL = os.getenv("AI_MODEL", "grok-4")
 AI_SYSTEM = (
-    "You are Grok, replying inside a Discord server. Keep answers short "
-    "(under 1500 characters) and conversational."
+    "You are Grok, a helpful and maximally truthful AI built by xAI. "
+    "Be clear, direct, and a little witty. Keep replies reasonably concise for Discord."
 )
 AI_COOLDOWN = 5  # seconds between AI requests per user
 
@@ -414,7 +415,11 @@ class NWordBot(discord.Client):
             await message.reply("Slow down a sec.", mention_author=False)
             return True
         self.last_ai[message.author.id] = now
-        prompt = GROK_MENTION.sub("", message.content).strip()
+        prompt = message.content
+        if self.user:
+            for tag in (f"<@{self.user.id}>", f"<@!{self.user.id}>"):
+                prompt = prompt.replace(tag, "")
+        prompt = GROK_COMMAND.sub("", GROK_MENTION.sub("", prompt).strip()).strip()
         context = ""
         if message.reference:
             try:
@@ -431,7 +436,8 @@ class NWordBot(discord.Client):
                 {"role": "system", "content": AI_SYSTEM},
                 {"role": "user", "content": context + prompt[:2000]},
             ],
-            "max_tokens": 600,
+            "max_tokens": 800,
+            "temperature": 0.7,
         }
         try:
             async with message.channel.typing():
@@ -627,7 +633,11 @@ class NWordBot(discord.Client):
             return
         if await self.handle_word_command(message):
             return
-        if GROK_MENTION.search(message.content):
+        if (
+            GROK_MENTION.search(message.content)
+            or GROK_COMMAND.match(message.content.strip())
+            or (self.user in message.mentions and os.getenv("XAI_API_KEY"))
+        ):
             if not await self.ask_ai(message):
                 await message.reply(f"Ask Grok here: {GROK_LINK}", mention_author=False)
         if GIGA_ASK.search(message.content):

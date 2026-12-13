@@ -17,6 +17,9 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
+GROK_MENTION = re.compile(r"(?<!\w)@grok\b", re.IGNORECASE)
+GROK_LINK = "https://grok.com"
+
 GIGA_ASK = re.compile(
     r"\bgiga\b[^\n]*\?"  # "giga" anywhere before a question mark
     r"|\?[^\n]*\bgiga\b"  # question mark then "giga"
@@ -560,6 +563,8 @@ class NWordBot(discord.Client):
             return
         if await self.handle_word_command(message):
             return
+        if GROK_MENTION.search(message.content):
+            await message.reply(f"Ask Grok here: {GROK_LINK}", mention_author=False)
         if GIGA_ASK.search(message.content):
             sent = await message.channel.send(random.choice(GIGA_REPLIES))
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())

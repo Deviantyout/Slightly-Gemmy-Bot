@@ -31,7 +31,8 @@ def log_error(kind: str, details: str) -> None:
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
-GROK_MENTION = re.compile(r"(?<!\w)@grok\b", re.IGNORECASE)
+# "grok", "@grok", "hey grok" - but not grok.com links or words like "agrok".
+GROK_MENTION = re.compile(r"(?<![\w/.@])(?:(?:hey|hi|yo|ok|okay)[ ,]+)?@?grok\b(?!\.\w)", re.IGNORECASE)
 GROK_COMMAND = re.compile(r"^!grok\b", re.IGNORECASE)
 GROK_LINK = "https://grok.com"
 # Set XAI_API_KEY to let people talk to Grok through the bot ( <question>).
@@ -433,7 +434,8 @@ class NWordBot(discord.Client):
         if self.user:
             for tag in (f"<@{self.user.id}>", f"<@!{self.user.id}>"):
                 prompt = prompt.replace(tag, "")
-        prompt = GROK_COMMAND.sub("", GROK_MENTION.sub("", prompt).strip()).strip()
+        prompt = GROK_COMMAND.sub("", GROK_MENTION.sub("", prompt, count=1).strip()).strip()
+        prompt = prompt.lstrip(",:!? ")
         context = ""
         if message.reference:
             try:

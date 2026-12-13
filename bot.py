@@ -14,6 +14,19 @@ import yt_dlp
 import imageio_ffmpeg
 
 TOKEN = os.getenv("DISCORD_TOKEN")
+# Errors are saved as text files here. Point ERRORS_DIR at a mounted volume to keep them across deploys.
+ERRORS_DIR = Path(os.getenv("ERRORS_DIR", "errors"))
+
+
+def log_error(kind: str, details: str) -> None:
+    """Print the error and save it to ERRORS_DIR/<timestamp>-<kind>.txt."""
+    print(f"{kind}: {details}", flush=True)
+    try:
+        ERRORS_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        (ERRORS_DIR / f"{stamp}-{time.time_ns() % 1000000:06d}-{kind}.txt").write_text(details[:20000])
+    except OSError:
+        pass
 # Set COUNT_FILE to a path on a mounted volume to keep the count across deploys.
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
@@ -229,7 +242,7 @@ class NWordBot(discord.Client):
             try:
                 await self.check_voice_marathons()
             except Exception as e:
-                print(f"voice check failed: {e!r}", flush=True)
+                log_error("voice-check", repr(e))
             await asyncio.sleep(VOICE_CHECK_INTERVAL)
 
     async def send_marathon(self, ch, hours: int):
@@ -379,7 +392,7 @@ class NWordBot(discord.Client):
                 try:
                     await asyncio.wait_for(asyncio.to_thread(run), timeout=180)
                 except Exception as e:
-                    print(f"download failed for {url}: {e}", flush=True)
+                    log_error("download", f"{url}\n{e}")
                     text = "Couldn't download a video from that link."
                     if "instagram.com" in url and not cookies and (
                         "cookies" in str(e) or "login" in str(e).lower()
@@ -457,14 +470,14 @@ class NWordBot(discord.Client):
                             data = await resp.json()
                         if status == 200:
                             break
-                        print(f"AI error {status} on {model}: {data}", flush=True)
+                        log_error("ai-api", f"HTTP {status} on {model}\n{data}")
                         if status in (401, 403, 429):
                             break  # key or rate problem; another model won't help
                 if status != 200:
                     raise RuntimeError(f"HTTP {status}")
             answer = data["choices"][0]["message"]["content"].strip()
         except Exception as e:
-            print(f"AI request failed: {e}", flush=True)
+            log_error("ai-request", repr(e))
             await message.reply(f"Grok isn't answering right now{f' (HTTP {status})' if status else ''}.", mention_author=False)
             return True
         await message.reply(
@@ -583,7 +596,7 @@ class NWordBot(discord.Client):
         try:
             await self.change_presence(activity=discord.Game(name=text))
         except Exception as e:
-            print(f"status update failed: {e!r}", flush=True)
+            log_error("status-update", repr(e))
 
     async def update_status(self, name: str):
         # Every message to the bot restarts the 5 minute revert timer.

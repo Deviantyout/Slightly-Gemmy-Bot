@@ -64,12 +64,15 @@ class NWordBot(discord.Client):
             except discord.HTTPException:
                 pass
         if hits:
-            self.count += 1
-            self.history.append({"count": self.count, "ts": int(time.time())})
+            before = self.count
+            now = int(time.time())
+            for _ in range(hits):
+                self.count += 1
+                self.history.append({"count": self.count, "ts": now})
             self.history = self.history[-HISTORY_KEPT:]
             self.save_count()
             try:
-                if self.count % MILESTONE_EVERY == 0:
+                if self.count // MILESTONE_EVERY > before // MILESTONE_EVERY:
                     await message.channel.send(
                         MILESTONE_TEXT, file=discord.File(MILESTONE_IMAGE)
                     )

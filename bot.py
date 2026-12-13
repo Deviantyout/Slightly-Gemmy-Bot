@@ -118,7 +118,17 @@ COMEBACKS = [
 ]
 
 STATUS_TEXT = "Dealing with Deviant's rambling"
+# Idle statuses: one is picked at random at startup and whenever the status reverts.
+IDLE_STATUSES = [
+    STATUS_TEXT,
+    "Bibi please help me",
+    "Pit help me",
+    "Thank You netanyahu",
+    "saar please don't redeem",
+    "I fart in ur general direction",
+]
 
+STATUS_ROTATE_SECONDS = 10 * 60  # how often idle statuses swap
 STATUS_REVERT_SECONDS = 5 * 60  # idle time before the default status returns
 
 intents = discord.Intents.default()
@@ -127,13 +137,13 @@ intents.message_content = True
 
 class NWordBot(discord.Client):
     def __init__(self):
-        super().__init__(intents=intents, activity=discord.Game(name=STATUS_TEXT))
+        self.status_text = random.choice(IDLE_STATUSES)
+        super().__init__(intents=intents, activity=discord.Game(name=self.status_text))
         self.count, self.history = self.load_state()
         self.last_doomer = {}  # channel id -> time of last video
         self.awaiting_reply = {}  # channel id -> (bot message id, time sent)
         self.smoov = self.load_smoov()
         self.custom = self.load_custom()
-        self.status_text = STATUS_TEXT
         self.status_revert_task = None
         self.extra_gifs = self.load_extra_gifs()
         self.voice_since = {}  # voice channel id -> when it became occupied
@@ -177,6 +187,7 @@ class NWordBot(discord.Client):
 
     async def setup_hook(self):
         self.loop.create_task(self.voice_marathon_loop())
+        self.loop.create_task(self.status_rotate_loop())
 
     async def voice_marathon_loop(self):
         await self.wait_until_ready()
@@ -315,6 +326,19 @@ class NWordBot(discord.Client):
             return False
         return True
 
+    def pick_idle_status(self) -> str:
+        options = [t for t in IDLE_STATUSES if t != self.status_text]
+        return random.choice(options or IDLE_STATUSES)
+
+    async def status_rotate_loop(self):
+        await self.wait_until_ready()
+        while not self.is_closed():
+            await asyncio.sleep(STATUS_ROTATE_SECONDS)
+            # Leave a "Dealing with <name>" status alone until it reverts.
+            task = self.status_revert_task
+            if task is None or task.done():
+                await self.set_status(self.pick_idle_status())
+
     async def set_status(self, text: str):
         if text == self.status_text:
             return
@@ -333,7 +357,7 @@ class NWordBot(discord.Client):
 
     async def revert_status_later(self):
         await asyncio.sleep(STATUS_REVERT_SECONDS)
-        await self.set_status(STATUS_TEXT)
+        await self.set_status(self.pick_idle_status())
 
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:

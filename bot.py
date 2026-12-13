@@ -220,6 +220,8 @@ VOICE_MARATHON_GIFS = [
 VOICE_MARATHON_TEXT = "{hours} Hours wasted doing nothing award"
 VOICE_REPEAT_SECONDS = 3 * 60 * 60  # every 3 hours, on a coin flip
 VOICE_MARATHON_SECONDS = 5 * 60 * 60
+MARATHON_SONG = Path(__file__).parent / "assets" / "chud_creep.mov"
+MARATHON_SONG_MAX = 10 * 60  # safety cutoff, seconds
 VOICE_CHECK_INTERVAL = 30  # seconds
 SPAM_GIF = "https://cdn.discordapp.com/attachments/514995805590126622/1572377023236800582/1794948413927j.gif?ex=6b1f1b37&is=6b1dc9b7&hm=53f1c13b079b276158ce9382359af0f5d4cf587abfde88dc5a2e841f2599094d&"
 
@@ -468,6 +470,31 @@ class NWordBot(discord.Client):
         except discord.HTTPException:
             pass
 
+    async def play_marathon_song(self, vc):
+        """Join the voice channel, play the song once, then leave."""
+        guild = vc.guild
+        if guild.voice_client is not None or not MARATHON_SONG.exists():
+            return
+        client = None
+        try:
+            client = await vc.connect(timeout=30)
+            done = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            source = discord.FFmpegOpusAudio(
+                str(MARATHON_SONG), executable=imageio_ffmpeg.get_ffmpeg_exe(),
+                before_options="-nostdin", options="-vn",
+            )
+            client.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
+            await asyncio.wait_for(done.wait(), timeout=MARATHON_SONG_MAX)
+        except Exception as e:
+            log_error("voice-song", repr(e))
+        finally:
+            if client is not None:
+                try:
+                    await client.disconnect(force=True)
+                except Exception:
+                    pass
+
     async def check_voice_marathons(self):
         now = time.time()
         occupied = set()
@@ -484,6 +511,7 @@ class NWordBot(discord.Client):
                 ):
                     self.voice_announced.add(ch.id)
                     await self.send_marathon(ch, 5)
+                    asyncio.create_task(self.play_marathon_song(ch))
                 n = int(elapsed // VOICE_REPEAT_SECONDS)
                 if n > self.voice_3h_done.get(ch.id, 0):
                     self.voice_3h_done[ch.id] = n

@@ -13,7 +13,14 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 COUNT_FILE = Path(os.getenv("COUNT_FILE", "nword_count.json"))
 WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
-GIGA_ASK = re.compile(r"\b(is|are)\b[^?\n]*\bgiga\b|\bgiga\b\s*\?", re.IGNORECASE)
+GIGA_ASK = re.compile(
+    r"\bgiga\b[^\n]*\?"  # "giga" anywhere before a question mark
+    r"|\?[^\n]*\bgiga\b"  # question mark then "giga"
+    r"|\b(is|are|would|will|does|can|could)\b[^\n]*\bgiga\b"
+    r"|\b(how|rate|rank|judge|verdict)\b[^\n]*\bgiga\b"
+    r"|\bgiga\s+or\s+(not|nah|no)\b",
+    re.IGNORECASE,
+)
 GIGA_REPLIES = [
     ">random giga",
     ">so not giga",

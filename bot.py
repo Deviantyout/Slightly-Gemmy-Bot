@@ -29,16 +29,7 @@ DOOMER = re.compile(
     re.IGNORECASE,
 )
 DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
-DOOMER_REPLIES = [
-    "smoov off twin",
-    "stop doomposting twin",
-    "bro is cooked... in his own head",
-    "it's not over twin, lock in",
-    "doomer detected, smoov off",
-    "twin it's never over",
-    "get up twin, we're so back",
-    "this is not the way twin",
-]
+DOOMER_REPLY = "smoov off twin"
 DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
 GIGA_REPLIES = [
     ">random giga",
@@ -186,7 +177,7 @@ class NWordBot(discord.Client):
                 self.last_doomer[message.channel.id] = now
                 try:
                     await message.channel.send(
-                        random.choice(DOOMER_REPLIES), file=discord.File(DOOMER_VIDEO)
+                        DOOMER_REPLY, file=discord.File(DOOMER_VIDEO)
                     )
                 except (discord.HTTPException, OSError):
                     pass

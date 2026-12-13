@@ -196,11 +196,7 @@ class NWordBot(discord.Client):
         if await self.handle_word_command(message):
             return
         has_trigger = bool(message.attachments) or "?" in message.content
-        if (
-            has_trigger
-            and GIGA_ASK.search(message.content)
-            and self.should_respond(message.guild)
-        ):
+        if has_trigger and GIGA_ASK.search(message.content):
             await message.channel.send(random.choice(GIGA_REPLIES))
         if DOOMER.search(message.content) and self.should_respond(message.guild):
             now = time.time()

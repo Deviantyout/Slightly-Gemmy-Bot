@@ -1,1 +1,2 @@
 discord.py>=2.3.0
+imageio-ffmpeg>=0.5.1

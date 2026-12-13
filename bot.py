@@ -1,5 +1,6 @@
 import asyncio
 import json
+import tempfile
 import os
 import random
 import re
@@ -8,6 +9,7 @@ import time
 from pathlib import Path
 
 import discord
+import imageio_ffmpeg
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 # Set COUNT_FILE to a path on a mounted volume to keep the count across deploys.
@@ -32,6 +34,11 @@ DOOMER = re.compile(
 DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
 DOOMER_REPLY = "smoov off twin"
 DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
+GIF_MAX_INPUT = 50 * 1024 * 1024  # bytes
+GIF_MAX_SECONDS = 10
+GIF_WIDTH = 400
+GIF_FPS = 12
+
 INSULT = re.compile(
     r"\b(stupid|dumb|idiot|retard(ed)?|trash|garbage|useless|shut up|stfu|suck|sucks|"
     r"ugly|lame|cringe|bad bot|worst|annoying|moron|loser|fuck you|fuck off|kys|hate you|"
@@ -237,6 +244,70 @@ class NWordBot(discord.Client):
     async def on_ready(self):
         print(f"Logged in as {self.user} | Current count: {self.count}", flush=True)
 
+    async def make_gif(self, message: discord.Message):
+        source = message
+        if not message.attachments and message.reference:
+            try:
+                source = await message.channel.fetch_message(message.reference.message_id)
+            except discord.HTTPException:
+                pass
+        videos = [
+            a for a in source.attachments
+            if (a.content_type or "").startswith("video/")
+            or a.filename.lower().endswith((".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"))
+        ]
+        if not videos:
+            await message.reply(
+                "Attach a video with !gif, or reply to a message with a video.",
+                mention_author=False,
+            )
+            return
+        video = videos[0]
+        if video.size > GIF_MAX_INPUT:
+            await message.reply("That video is too big (50 MB max).", mention_author=False)
+            return
+        limit = message.guild.filesize_limit
+        async with message.channel.typing():
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / "in"
+                out = Path(tmp) / "out.gif"
+                await video.save(src)
+                width = GIF_WIDTH
+                while True:
+                    vf = (
+                        f"fps={GIF_FPS},scale='min({width},iw)':-1:flags=lanczos,"
+                        "split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse"
+                    )
+                    proc = await asyncio.create_subprocess_exec(
+                        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error",
+                        "-t", str(GIF_MAX_SECONDS), "-i", str(src),
+                        "-vf", vf, "-an", str(out),
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=120)
+                    except asyncio.TimeoutError:
+                        proc.kill()
+                        await message.reply("Conversion timed out.", mention_author=False)
+                        return
+                    if proc.returncode != 0 or not out.exists():
+                        await message.reply("Couldn't convert that video.", mention_author=False)
+                        return
+                    if out.stat().st_size <= limit or width <= 120:
+                        break
+                    width = int(width * 0.7)
+                if out.stat().st_size > limit:
+                    await message.reply("The gif came out too large to upload.", mention_author=False)
+                    return
+                try:
+                    await message.reply(
+                        file=discord.File(out, filename="converted.gif"),
+                        mention_author=False,
+                    )
+                except discord.HTTPException:
+                    await message.reply("Couldn't upload the gif.", mention_author=False)
+
     async def clear_own_messages(self, message: discord.Message):
         perms = message.channel.permissions_for(message.author)
         if not perms.manage_messages:
@@ -390,6 +461,9 @@ class NWordBot(discord.Client):
             return
         if message.content.strip().lower().startswith("!clear"):
             await self.clear_own_messages(message)
+            return
+        if message.content.strip().lower().startswith("!gif"):
+            await self.make_gif(message)
             return
         if await self.handle_word_command(message):
             return

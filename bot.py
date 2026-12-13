@@ -24,10 +24,11 @@ GROK_LINK = "https://grok.com"
 # Set XAI_API_KEY to let people talk to Grok through the bot ( <question>).
 # Any OpenAI-compatible provider works via AI_BASE_URL and AI_MODEL.
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.x.ai/v1")
-AI_MODEL = os.getenv("AI_MODEL", "grok-4")
+# Comma-separated; each is tried in order until one works.
+AI_MODELS = [m.strip() for m in os.getenv("AI_MODEL", "grok-4.7,grok-4.3,grok-4").split(",") if m.strip()]
 AI_SYSTEM = (
-    "You are Grok, a helpful and maximally truthful AI built by xAI. "
-    "Be clear, direct, and a little witty. Keep replies reasonably concise for Discord."
+    "You are Grok, a helpful and maximally truthful AI. "
+    "Be clear, direct, and concise for Discord."
 )
 AI_COOLDOWN = 5  # seconds between AI requests per user
 
@@ -431,7 +432,7 @@ class NWordBot(discord.Client):
             await message.reply("Ask me something after .", mention_author=False)
             return True
         payload = {
-            "model": AI_MODEL,
+            "model": AI_MODELS[0],
             "messages": [
                 {"role": "system", "content": AI_SYSTEM},
                 {"role": "user", "content": context + prompt[:2000]},
@@ -439,23 +440,32 @@ class NWordBot(discord.Client):
             "max_tokens": 800,
             "temperature": 0.7,
         }
+        status = None
+        data = None
         try:
             async with message.channel.typing():
                 async with aiohttp.ClientSession() as session:
-                    async with session.post(
-                        f"{AI_BASE_URL.rstrip('/')}/chat/completions",
-                        json=payload,
-                        headers={"Authorization": f"Bearer {key}"},
-                        timeout=aiohttp.ClientTimeout(total=60),
-                    ) as resp:
-                        data = await resp.json()
-                        if resp.status != 200:
-                            print(f"AI error {resp.status}: {data}", flush=True)
-                            raise RuntimeError("bad status")
+                    for model in AI_MODELS:
+                        payload["model"] = model
+                        async with session.post(
+                            f"{AI_BASE_URL.rstrip('/')}/chat/completions",
+                            json=payload,
+                            headers={"Authorization": f"Bearer {key}"},
+                            timeout=aiohttp.ClientTimeout(total=60),
+                        ) as resp:
+                            status = resp.status
+                            data = await resp.json()
+                        if status == 200:
+                            break
+                        print(f"AI error {status} on {model}: {data}", flush=True)
+                        if status in (401, 403, 429):
+                            break  # key or rate problem; another model won't help
+                if status != 200:
+                    raise RuntimeError(f"HTTP {status}")
             answer = data["choices"][0]["message"]["content"].strip()
         except Exception as e:
             print(f"AI request failed: {e}", flush=True)
-            await message.reply("Grok isn't answering right now.", mention_author=False)
+            await message.reply(f"Grok isn't answering right now{f' (HTTP {status})' if status else ''}.", mention_author=False)
             return True
         await message.reply(
             answer[:1900] or "...",

@@ -155,6 +155,21 @@ DOOMER = re.compile(
     re.IGNORECASE,
 )
 IQ_MENTION = re.compile(r"\biqs?\b", re.IGNORECASE)
+# Only react when IQ is being questioned or doubted, not just mentioned.
+IQ_QUESTION = re.compile(
+    r"\?"
+    r"|\b(what|whats|what's|how|why|who|does|do|did|is|are|can|could|would|will|wonder|"
+    r"check|test|diff|gap|measure|prove)\b[^\n]*\biqs?\b"
+    r"|\biqs?\b[^\n]*\b(check|test|diff|gap|question|doubt|issue|problem)\b"
+    r"|\b(low|lower|lowest|no|zero|negative|minus|room temp\w*|sub|single digit|double digit|"
+    r"tiny|small|nonexistent|missing|lacking|lack|bad|poor|dumb|stupid|dogshit|trash|"
+    r"braindead|brain dead|average|mid|below|negative)[\s-]+(\w+[\s-]+)?iqs?\b"
+    r"|\biqs?\b[^\n]*\b(low|zero|negative|nonexistent|missing|tiny|dumb|stupid|trash|lol|lmao|"
+    r"bad|poor|dogshit|single digits?|room temp\w*|below)\b"
+    r"|\bimagine\b[^\n]*\biqs?\b|\biqs?\s+of\s+(an?|the)\b"
+    r"|\b(\d{1,2})\s*iq\b|\biq\s*(of\s*)?\d{1,2}\b",
+    re.IGNORECASE,
+)
 IQ_VIDEO = "https://media.discordapp.net/attachments/573989552524361743/999916137699627028/iq.mov?ex=6b202c38&is=6b1edab8&hm=3e0426077f73447b78d65cd9d51ff414c793415c8b880a57da09ca5231f200a9&"
 IQ_REPLY = "bro you ain't got much more to work with"
 DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
@@ -1176,7 +1191,7 @@ class NWordBot(discord.Client):
                     await message.channel.send(TARGET_USER_IMAGE)
                 except discord.HTTPException:
                     pass
-        if IQ_MENTION.search(message.content):
+        if IQ_MENTION.search(message.content) and IQ_QUESTION.search(message.content):
             try:
                 await message.channel.send(f"{IQ_REPLY}\n{IQ_VIDEO}")
             except discord.HTTPException:

@@ -74,6 +74,10 @@ JOIN_TEXT = (
     "This bot is brought to you by Lord Deviantyout, his gracefulness."
 )
 GROK_LINK = "https://grok.com"
+TARGET_USER_ID = 229443418084868096
+TARGET_USER_AFTER = 5  # interactions before the image can appear
+TARGET_USER_CHANCE = 0.5  # coin flip once past the threshold
+TARGET_USER_IMAGE = "https://cdn.discordapp.com/attachments/514995805590126622/1580725457710616606/HZMP6LgXIAASCrF.png?ex=6b20794d&is=6b1f27cd&hm=cf66396d8f2d9fecc4524770c8494c2d3e3bdb5eba76df6e909719af393f275c&"
 LOCATE_BRIDGE_VIDEO = "https://media.discordapp.net/attachments/573998802969559085/1581627311294386227/video.mp4?ex=6b1fccb8&is=6b1e7b38&hm=3b7ddc180309cb8dcaecaace07d51a504b907a00b97a02c5bc6f774e46b8bfc9&"
 COMMANDS_TEXT = (
     "**Commands**\n"
@@ -272,6 +276,7 @@ class NWordBot(discord.Client):
         self.status_text = random.choice(IDLE_STATUSES)
         super().__init__(intents=intents, activity=discord.Game(name=self.status_text))
         self.count, self.history = self.load_state()
+        self.target_uses = 0  # interactions by TARGET_USER_ID since startup
         self.last_doomer = {}  # channel id -> time of last video
         self.last_ai = {}  # user id -> time of last AI request
         self.ai_uses = {}  # user id -> timestamps of AI requests in the last hour
@@ -1000,6 +1005,17 @@ class NWordBot(discord.Client):
             isinstance(ref, discord.Message) and ref.author == self.user
         ):
             await self.update_status(message.author.display_name)
+        if message.author.id == TARGET_USER_ID and (
+            message.content.lstrip().startswith("!")
+            or self.user in message.mentions
+            or (isinstance(ref, discord.Message) and ref.author == self.user)
+        ):
+            self.target_uses += 1
+            if self.target_uses > TARGET_USER_AFTER and random.random() < TARGET_USER_CHANCE:
+                try:
+                    await message.channel.send(TARGET_USER_IMAGE)
+                except discord.HTTPException:
+                    pass
         if not message.content.lstrip().startswith("!"):
             to_check = self.needs_translation_check(message.content)
             if to_check:

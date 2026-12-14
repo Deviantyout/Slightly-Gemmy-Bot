@@ -154,6 +154,9 @@ DOOMER = re.compile(
     r"|\bover for (me|us|them|him|her)\b",
     re.IGNORECASE,
 )
+IQ_MENTION = re.compile(r"\biqs?\b", re.IGNORECASE)
+IQ_VIDEO = "https://media.discordapp.net/attachments/573989552524361743/999916137699627028/iq.mov?ex=6b202c38&is=6b1edab8&hm=3e0426077f73447b78d65cd9d51ff414c793415c8b880a57da09ca5231f200a9&"
+IQ_REPLY = "bro you ain't got much more to work with"
 DOOMER_VIDEO = Path(__file__).parent / "assets" / "doomer.mp4"
 DOOMER_REPLY = "smoov off twin"
 DOOMER_COOLDOWN = 30 * 60  # seconds between doomer videos in one channel
@@ -1262,6 +1265,11 @@ class NWordBot(discord.Client):
             except discord.HTTPException:
                 pass
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())
+        if IQ_MENTION.search(message.content):
+            try:
+                await message.channel.send(f"{IQ_REPLY}\n{IQ_VIDEO}")
+            except discord.HTTPException:
+                pass
         if DOOMER.search(message.content):
             now = time.time()
             if now - self.last_doomer.get(message.channel.id, 0) >= DOOMER_COOLDOWN:

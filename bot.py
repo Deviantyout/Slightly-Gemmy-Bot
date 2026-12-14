@@ -91,6 +91,8 @@ COMMANDS_TEXT = (
     "`!force5h` - (admin) force the 5 hour voice event in your voice channel\n"
     "`!gifs` - how many gifs are in the voice marathon rotation\n"
     "`!addgif <url>` / `!removegif <url>` - add or remove a rotation gif (Manage Server)\n"
+    "`!gigagifs` - how many gifs the giga checker can post\n"
+    "`!addgigagif <url>` / `!removegigagif <url>` - add or remove a giga checker gif (Manage Server; an attached gif works too)\n"
     "`!gif` - turn an attached video (or the video in the message you reply to) into a gif\n"
     "`!x <link>` - download the video from an X/Twitter post\n"
     "`!ig <link>` - download an Instagram reel or post video\n"
@@ -303,6 +305,7 @@ class NWordBot(discord.Client):
         self.custom = self.load_custom()
         self.status_revert_task = None
         self.extra_gifs = self.load_extra_gifs()
+        self.giga_gifs = self.load_giga_gifs()  # added with !addgigagif
         self.wt_off = self.load_wt_off()  # guild ids with War Thunder posts turned off
         self.wt_seen = self.load_wt_seen()  # changelog ids already handled; None until first check
         self.voice_since = {}  # voice channel id -> when it became occupied
@@ -346,6 +349,12 @@ class NWordBot(discord.Client):
         except Exception:
             return []
 
+    def load_giga_gifs(self):
+        try:
+            return json.loads(COUNT_FILE.read_text()).get("giga_gifs", [])
+        except Exception:
+            return []
+
     def all_gifs(self):
         return VOICE_MARATHON_GIFS + [g for g in self.extra_gifs if g not in VOICE_MARATHON_GIFS]
 
@@ -354,6 +363,7 @@ class NWordBot(discord.Client):
         COUNT_FILE.write_text(json.dumps(
                 {"count": self.count, "history": self.history, "smoov": self.smoov,
                  "custom": self.custom, "gifs": self.extra_gifs,
+                 "giga_gifs": self.giga_gifs,
                  "wt_seen": self.wt_seen, "wt_off": sorted(self.wt_off)}
             ))
 
@@ -1021,6 +1031,34 @@ class NWordBot(discord.Client):
                 f"{len(self.all_gifs())} gifs in the rotation "
                 f"({len(self.extra_gifs)} added with !addgif)."
             )
+        elif cmd == "!gigagifs":
+            await message.channel.send(
+                f"{len(GIGA_GIFS) + len(self.giga_gifs)} giga gifs "
+                f"({len(self.giga_gifs)} added with !addgigagif)."
+            )
+        elif cmd in ("!addgigagif", "!removegigagif"):
+            if not message.channel.permissions_for(message.author).manage_guild:
+                await message.channel.send(f"You need Manage Server to use {cmd}.")
+                return True
+            url = parts[1] if len(parts) > 1 else ""
+            if not url and message.attachments:
+                url = message.attachments[0].url
+            if not re.match(r"https?://\S+$", url):
+                await message.channel.send(f"Usage: {cmd} <gif url> (or attach a gif)")
+                return True
+            if cmd == "!addgigagif":
+                if url in GIGA_GIFS or url in self.giga_gifs:
+                    await message.channel.send("That gif is already in the giga list.")
+                    return True
+                self.giga_gifs.append(url)
+                await message.channel.send(f"Added. {len(GIGA_GIFS) + len(self.giga_gifs)} giga gifs.")
+            else:
+                if url not in self.giga_gifs:
+                    await message.channel.send("That gif isn't in the added list.")
+                    return True
+                self.giga_gifs.remove(url)
+                await message.channel.send("Removed.")
+            self.save_count()
         elif cmd in ("!addgif", "!removegif"):
             if not message.channel.permissions_for(message.author).manage_guild:
                 await message.channel.send(f"You need Manage Server to use {cmd}.")
@@ -1182,7 +1220,9 @@ class NWordBot(discord.Client):
         if GIGA_ASK.search(message.content):
             reply = random.choice(GIGA_REPLIES)
             sent = await message.channel.send(reply)
-            gif = random.choice(NOT_GIGA_GIFS if NOT_GIGA_REPLY.search(reply) else GIGA_GIFS)
+            gif = random.choice(
+                NOT_GIGA_GIFS if NOT_GIGA_REPLY.search(reply) else GIGA_GIFS + self.giga_gifs
+            )
             try:
                 await message.channel.send(gif)
             except discord.HTTPException:

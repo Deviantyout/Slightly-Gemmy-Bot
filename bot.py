@@ -1051,7 +1051,21 @@ class NWordBot(discord.Client):
                     await message.channel.send("That gif is already in the giga list.")
                     return True
                 self.giga_gifs.append(url)
-                await message.channel.send(f"Added. {len(GIGA_GIFS) + len(self.giga_gifs)} giga gifs.")
+                try:
+                    self.save_count()
+                    saved = url in self.load_giga_gifs()  # read it back from disk
+                except OSError as e:
+                    log_error("giga-gif-save", repr(e))
+                    saved = False
+                if not saved:
+                    self.giga_gifs.remove(url)
+                    await message.channel.send("Couldn't save that gif.")
+                    return True
+                await message.channel.send(
+                    f"Saved and confirmed on disk. {len(GIGA_GIFS) + len(self.giga_gifs)} giga gifs. "
+                    f"Here it is:\n{url}"
+                )
+                return True
             else:
                 if url not in self.giga_gifs:
                     await message.channel.send("That gif isn't in the added list.")

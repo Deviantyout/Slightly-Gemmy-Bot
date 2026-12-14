@@ -99,7 +99,7 @@ COMMANDS_TEXT = (
     "`!grok <question>` - ask Grok (also works by saying grok or mentioning the bot)\n"
     "`!wtlatest` - post the newest War Thunder update\n"
     "`!wtupdates [on|off]` - show or toggle automatic War Thunder update posts (Manage Server to change)\n"
-    "`!clear [n]` - delete the bot's recent messages (Manage Messages)\n"
+    "`!clear [n]` - delete the bot's recent messages and the commands and mentions sent to it (Manage Messages)\n"
     "`!errors [number|clear]` - view or clear saved bot errors (Manage Server)\n"
     "`!Locate bridge` - show hidden api keys"
 )
@@ -977,11 +977,20 @@ class NWordBot(discord.Client):
             limit = max(1, min(int(parts[1]), CLEAR_MAX)) if len(parts) > 1 else CLEAR_DEFAULT
         except ValueError:
             limit = CLEAR_DEFAULT
+        def to_bot(m: discord.Message) -> bool:
+            if m.author == self.user:
+                return True
+            if m.author.bot:
+                return False
+            replied = isinstance(m.reference.resolved, discord.Message) and m.reference.resolved.author == self.user if m.reference else False
+            return m.content.lstrip().startswith("!") or self.user in m.mentions or replied
+
+        can_delete_others = message.channel.permissions_for(message.guild.me).manage_messages
+        check = to_bot if can_delete_others else (lambda m: m.author == self.user)
         try:
-            deleted = await message.channel.purge(
-                limit=limit, check=lambda m: m.author == self.user
-            )
-            await message.channel.send(f"Cleared {len(deleted)} bot message(s).", delete_after=5)
+            deleted = await message.channel.purge(limit=limit, check=check)
+            note = "" if can_delete_others else " I need Manage Messages to also clear messages sent to me."
+            await message.channel.send(f"Cleared {len(deleted)} message(s).{note}", delete_after=5)
         except discord.HTTPException:
             await message.channel.send("Couldn't clear messages here.")
 

@@ -1176,6 +1176,11 @@ class NWordBot(discord.Client):
                     await message.channel.send(TARGET_USER_IMAGE)
                 except discord.HTTPException:
                     pass
+        if IQ_MENTION.search(message.content):
+            try:
+                await message.channel.send(f"{IQ_REPLY}\n{IQ_VIDEO}")
+            except discord.HTTPException:
+                pass
         if not message.content.lstrip().startswith("!"):
             to_check = self.needs_translation_check(message.content)
             if to_check:
@@ -1265,11 +1270,6 @@ class NWordBot(discord.Client):
             except discord.HTTPException:
                 pass
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())
-        if IQ_MENTION.search(message.content):
-            try:
-                await message.channel.send(f"{IQ_REPLY}\n{IQ_VIDEO}")
-            except discord.HTTPException:
-                pass
         if DOOMER.search(message.content):
             now = time.time()
             if now - self.last_doomer.get(message.channel.id, 0) >= DOOMER_COOLDOWN:

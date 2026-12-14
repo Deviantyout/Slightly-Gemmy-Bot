@@ -237,6 +237,9 @@ VOICE_MARATHON_GIFS = [
     "https://media.tenor.com/UH4ydwl1PbMAAAPo/abell46s-reface.mp4",
 ]
 VOICE_MARATHON_TEXT = "{hours} Hours wasted doing nothing award"
+VOICE_PAYCHECK_SECONDS = 8 * 60 * 60
+VOICE_PAYCHECK_TEXT = "8 hours that could've gone to a paycheck. What are you goy even doing"
+VOICE_PAYCHECK_GIF = "https://cdn.discordapp.com/attachments/573989552524361741/1581442145708146738/b964986b-e5a9-4050-95f0-d860ad06e870.gif?ex=6b2071c5&is=6b1f2045&hm=4ca2bd563537162de51c5c0732ace5ac516215a09829da5420cfc3ab52d1b36a&"
 VOICE_REPEAT_SECONDS = 3 * 60 * 60  # every 3 hours, on a coin flip
 VOICE_MARATHON_SECONDS = 5 * 60 * 60
 MARATHON_SONG = Path(__file__).parent / "assets" / "chud_creep.mov"
@@ -310,6 +313,7 @@ class NWordBot(discord.Client):
         self.wt_seen = self.load_wt_seen()  # changelog ids already handled; None until first check
         self.voice_since = {}  # voice channel id -> when it became occupied
         self.voice_announced = set()  # channel ids already posted for this stretch
+        self.voice_paycheck = set()  # channel ids already posted the 8 hour message
         self.voice_3h_done = {}  # channel id -> last 3 hour multiple already flipped for
 
     def load_state(self):
@@ -578,6 +582,12 @@ class NWordBot(discord.Client):
                     self.voice_announced.add(ch.id)
                     await self.send_marathon(ch, 5)
                     asyncio.create_task(self.play_marathon_song(ch))
+                if elapsed >= VOICE_PAYCHECK_SECONDS and ch.id not in self.voice_paycheck:
+                    self.voice_paycheck.add(ch.id)
+                    try:
+                        await ch.send(f"{VOICE_PAYCHECK_TEXT}\n[gif]({VOICE_PAYCHECK_GIF})")
+                    except discord.HTTPException:
+                        pass
                 n = int(elapsed // VOICE_REPEAT_SECONDS)
                 if n > self.voice_3h_done.get(ch.id, 0):
                     self.voice_3h_done[ch.id] = n
@@ -589,6 +599,7 @@ class NWordBot(discord.Client):
             if cid not in occupied:
                 del self.voice_since[cid]
                 self.voice_announced.discard(cid)
+                self.voice_paycheck.discard(cid)
                 self.voice_3h_done.pop(cid, None)
 
     async def on_guild_join(self, guild: discord.Guild):

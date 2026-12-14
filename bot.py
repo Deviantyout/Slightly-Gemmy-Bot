@@ -1063,7 +1063,7 @@ class NWordBot(discord.Client):
                     return True
                 await message.channel.send(
                     f"Saved and confirmed on disk. {len(GIGA_GIFS) + len(self.giga_gifs)} giga gifs. "
-                    f"Here it is:\n{url}"
+                    f"Here it is:\n[gif]({url})"
                 )
                 return True
             else:
@@ -1238,7 +1238,7 @@ class NWordBot(discord.Client):
                 NOT_GIGA_GIFS if NOT_GIGA_REPLY.search(reply) else GIGA_GIFS + self.giga_gifs
             )
             try:
-                await message.channel.send(gif)
+                await message.channel.send(f"[gif]({gif})")
             except discord.HTTPException:
                 pass
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())

@@ -1007,6 +1007,9 @@ class NWordBot(discord.Client):
             await self.update_status(message.author.display_name)
         if message.author.id == TARGET_USER_ID and (
             message.content.lstrip().startswith("!")
+            or GIGA_ASK.search(message.content)
+            or DOOMER.search(message.content)
+            or GROK_MENTION.search(message.content)
             or self.user in message.mentions
             or (isinstance(ref, discord.Message) and ref.author == self.user)
         ):

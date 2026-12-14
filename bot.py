@@ -211,6 +211,17 @@ GIGA_REPLIES = [
     ">giga in spirit",
 ]
 
+GIGA_GIFS = [
+    "https://media.tenor.com/5fRiqcP9OrQAAAAM/giga-chad.gif",
+    "https://media.tenor.com/5RJv6g10MFIAAAAM/funny-chad.gif",
+]
+NOT_GIGA_GIFS = [
+    "https://media.tenor.com/6ScDVv-gTMgAAAAM/wojak-sad-wojak.gif",
+    "https://media.tenor.com/1FwerIL_o9gAAAAM/wojak.gif",
+    "https://media.tenor.com/7FwvQBMXtcEAAAAM/wojak-doomer.gif",
+]
+NOT_GIGA_REPLY = re.compile(r"\bnot\b|\bsadly\b|low tier|bad way", re.IGNORECASE)
+
 SPAM_THRESHOLD = 2  # more than this many in one message triggers the gif
 VOICE_MARATHON_GIFS = [
     "https://static.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/f3/8a/nk9w2fWhJ72RNg.mp4",
@@ -1067,7 +1078,13 @@ class NWordBot(discord.Client):
             if not await self.ask_ai(message):
                 await message.reply(f"Ask Grok here: {GROK_LINK}", mention_author=False)
         if GIGA_ASK.search(message.content):
-            sent = await message.channel.send(random.choice(GIGA_REPLIES))
+            reply = random.choice(GIGA_REPLIES)
+            sent = await message.channel.send(reply)
+            gif = random.choice(NOT_GIGA_GIFS if NOT_GIGA_REPLY.search(reply) else GIGA_GIFS)
+            try:
+                await message.channel.send(gif)
+            except discord.HTTPException:
+                pass
             self.awaiting_reply[message.channel.id] = (sent.id, time.time())
         if DOOMER.search(message.content):
             now = time.time()

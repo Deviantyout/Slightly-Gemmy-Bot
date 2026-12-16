@@ -69,6 +69,8 @@ WORDS = re.compile(r"\b(nigger|nigga)s?\b", re.IGNORECASE)
 SMOOV = re.compile(r"\bsmoovs?\b", re.IGNORECASE)
 # "grok", "@grok", "hey grok" - but not grok.com links or words like "agrok".
 GROK_MENTION = re.compile(r"(?<![\w/.@])(?:(?:hey|hi|yo|ok|okay)[ ,]+)?@?grok\b(?!\.\w)", re.IGNORECASE)
+# Saying "racist" / "that's racist" makes Grok jump in without being called.
+RACISM_TRIGGER = re.compile(r"\bracis(?:t|m)\b|\banti[- ]?racis(?:t|m)\b", re.IGNORECASE)
 GROK_COMMAND = re.compile(r"^!grok\b", re.IGNORECASE)
 JOIN_TEXT = (
     "Hello. I count things, make gifs, and answer questions.\n"
@@ -123,7 +125,9 @@ AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.x.ai/v1")
 AI_MODELS = [m.strip() for m in os.getenv("AI_MODEL", "grok-4.7,grok-4.3,grok-4").split(",") if m.strip()]
 AI_SYSTEM = (
     "You are Grok, a helpful and maximally truthful AI. "
-    "Be clear, direct, and concise for Discord."
+    "Be clear, direct, and concise for Discord. "
+    "If the user's message (or the message they replied to) is opposing racism or standing up "
+    "against racist behavior, say clearly that this is a good thing to do, then answer as usual."
 )
 AI_EXEMPT_USER_ID = 247209774960082945  # no hourly limit
 AI_HOURLY_LIMIT = 4  # AI requests per user per hour
@@ -829,13 +833,16 @@ class NWordBot(discord.Client):
         self.ai_uses[user_id] = uses
         return True
 
-    async def ask_ai(self, message: discord.Message) -> bool:
+    async def ask_ai(self, message: discord.Message, auto: bool = False) -> bool:
         key = os.getenv("XAI_API_KEY")
         if not key:
             return False
         now = time.time()
+        if auto and now - self.last_ai.get(message.author.id, 0) < AI_COOLDOWN:
+            return True
         if not self.take_ai_use(message.author.id, now):
-            await message.reply(AI_LIMIT_TEXT, mention_author=False)
+            if not auto:
+                await message.reply(AI_LIMIT_TEXT, mention_author=False)
             return True
         if now - self.last_ai.get(message.author.id, 0) < AI_COOLDOWN:
             await message.reply("Slow down a sec.", mention_author=False)
@@ -1274,6 +1281,8 @@ class NWordBot(discord.Client):
         ):
             if not await self.ask_ai(message):
                 await message.reply(f"Ask Grok here: {GROK_LINK}", mention_author=False)
+        elif RACISM_TRIGGER.search(message.content):
+            await self.ask_ai(message, auto=True)
         if GIGA_ASK.search(message.content):
             reply = random.choice(GIGA_REPLIES)
             sent = await message.channel.send(reply)
